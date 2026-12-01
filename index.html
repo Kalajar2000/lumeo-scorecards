@@ -35,6 +35,11 @@ button.th{border:0;padding:0;cursor:pointer;font:inherit;width:100%}
 .pktools{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--panel);border:1px solid var(--mid);border-radius:12px;padding:10px 14px;margin-bottom:12px}
 .pktools[hidden]{display:none}
 .pkbtns{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.acct{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:4px 0 10px}
+.acct div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.acct b{font-family:var(--f-display);font-weight:800;font-size:30px;line-height:1;font-variant-numeric:tabular-nums}
+.acct span{font-weight:600;font-size:14px}
+.acct em{font-style:normal;font-size:12px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -51,7 +56,7 @@ button.th{border:0;padding:0;cursor:pointer;font:inherit;width:100%}
 
   <nav class="flow" aria-label="How the scorecards are made">
     <a class="step" href="#s1"><i>1</i><div><b>Production</b><span>ClickUp: what each person briefed and delivered</span></div></a>
-    <a class="step" href="#s2"><i>2</i><div><b>Winners</b><span>Meta (VFO, Lumeo 2.0, Lumeo): verdict per ad</span></div></a>
+    <a class="step" href="#s2"><i>2</i><div><b>Winners</b><span>Meta (VFO): verdict per ad</span></div></a>
     <a class="step live" href="#s2"><i>3</i><div><b>Who made it</b><span id="flowPicks">From the ClickUp task, matched by DCT number</span></div></a>
     <a class="step" href="#s4"><i>4</i><div><b>Cards</b><span>Ratings come from steps 1 to 3</span></div></a>
   </nav>
@@ -84,6 +89,10 @@ button.th{border:0;padding:0;cursor:pointer;font:inherit;width:100%}
 
   <section id="s2">
     <h2><span class="num">2</span>Winners · <span class="num">3</span>Who made it</h2>
+    <div class="acct" aria-label="Ad account (VFO)">
+      <div><b id="acctLive">–</b><span>Ads live in the account</span><em id="acctLiveNote"></em></div>
+      <div><b id="acctSpend">–</b><span>Total ad spend</span><em id="acctSpendNote"></em></div>
+    </div>
     <p class="sub" style="margin:0"><b id="winTitle">Top ads by spend</b>. <span id="winSub"></span></p>
     <div class="bar">
       <span class="note">Tap a thumbnail to play the ad. Ads with no ClickUp credit get dropdowns: pick the CS and editor and it saves for everyone.</span>
@@ -104,8 +113,8 @@ button.th{border:0;padding:0;cursor:pointer;font:inherit;width:100%}
       </div>
     </div>
     <div class="legend" role="note">
-      <span><b>ED</b> VOL delivered · FIN days to final · HIT hit rate (Spend Winners + Breakthroughs) · KPI KPI hit rate · BRK breakthroughs · HOOK hook rate. Back of card: hold rate, % of spend</span>
-      <span><b>CS</b> BRF briefs · SHIP shipped · HIT hit rate · KPI KPI hit rate · BRK breakthroughs · ROAS blended. Back of card: ROAS of top 1 / 3 / 5 ads by spend, hook rate, % of spend</span>
+      <span><b>Front, everyone</b> LIVE their ads live in the account · SPENT $ Meta spend on their ads (and % of account spend) · BRK breakthroughs · SPND spend winners · KPI KPI winners · ROAS blended</span>
+      <span><b>Back</b> DLV ads delivered (editors) or BRF briefs (CS) from ClickUp · HOOK · HOLD · days and open tasks</span>
       <span id="rulesLegend"></span>
       <span><b>Gold</b> 75+ · <b>Silver</b> 65–74 · <b>Bronze</b> under 65 · <b>Holo</b> <span id="specialLabel"></span> · <b>–</b> no data yet, left out of the rating</span>
     </div>

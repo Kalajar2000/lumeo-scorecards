@@ -219,8 +219,12 @@ function adsFor(p){
     a.unmatched = a.dct>=TRACK_FROM && !t;
   });
   list.sort((x,y)=>y.s-x.s);
+  // Ads live = ads that spent on the window's last full day (today so far only in a Day view). Before daily data, ads with spend in the window.
+  const liveDay = src!=='daily' ? null : w.kind==='day' ? w.from : (([d])=>d<w.from?[w.to,THRU].sort()[0]:d)([w.to, LAST_FULL||w.to].sort());
+  const liveSet = new Set(liveDay ? (DAILY.days[liveDay]||[]).filter(r=>r[1]>0).map(r=>DAILY.ads[r[0]]) : list.filter(a=>a.s>0).map(a=>a.name));
+  list.forEach(a=>{ a.live=liveSet.has(a.name); });
   const all=list.slice(0,TOP_N[w.kind]||9);   // only the top N ads by spend are analysed and shown
-  return cache[p]={list:all,full:list,tot,bar,src};
+  return cache[p]={list:all,full:list,tot,bar,src,liveDay,liveN:liveSet.size};
 }
 const W = () => adsFor(period);
 const VCLS = {'Breakthrough':'bt','Spend Winner':'spend','KPI Winner':'kpi','Loser':'lose','Too early':'early'};
@@ -236,6 +240,11 @@ function renderWinners(){
   $('#flowPicks').textContent=`${done} of ${list.length} top ads credited`;
   const n=v=>list.filter(a=>a.v===v).length;
   $('#winTitle').textContent=`Top ${N} ads by spend`;
+  const {liveDay,liveN}=W();
+  $('#acctLive').textContent=liveN.toLocaleString();
+  $('#acctLiveNote').textContent=liveDay?`ads that spent on ${fmtDay(liveDay)}${soFar(liveDay)?' (so far)':''}`:'ads with spend in the window (weekly numbers)';
+  $('#acctSpend').textContent='$'+Math.round(tot).toLocaleString();
+  $('#acctSpendNote').textContent=`all Meta spend, ${WIN[period].label}${soFar(WIN[period].to)?' (so far)':''}`;
   $('#winSub').textContent=`${WIN[period].label}: ${money(tot)} spent across ${full.length} ads. Showing the top ${list.length} by spend. IDGAF rules: KPI ${bar.toFixed(1)} ROAS, share line 10% of weekly account spend`+
     `. In the top ${list.length}: ${n('Breakthrough')} Breakthrough, ${n('Spend Winner')} Spend Winner, ${n('KPI Winner')} KPI Winner, ${n('Too early')} too early.`;
   const sel=(a,role,opts,cur)=>`<label class="pk"><span>${role}</span><select data-ad="${esc(a.name)}" data-role="${role}"><option value="">Pick…</option>${opts.map(o=>`<option${o===cur?' selected':''}>${o}</option>`).join('')}</select></label>`;
@@ -319,6 +328,7 @@ function renderProd(){
 
 /* ---------- cards ---------- */
 const attributed = (id,role) => W().list.filter(a=>(role==='CS'?a.cs:a.ed)===id);
+const attributedAll = (id,role) => W().full.filter(a=>(role==='CS'?a.cs:a.ed)===id);   // every credited ad in the window, not only the top N
 const wavg=(l,f,w)=>{let s=0,t=0;l.forEach(a=>{const v=f(a),x=w(a);if(v!=null){s+=v*x;t+=x;}});return t?s/t:null;};
 /* Card stats show real numbers. Each front stat also gets a 60-95 score against the best person in the same role in this
    window (best = 95, zero = 60; briefs and deliveries count against a best of at least 3), so ratings stay fair while most ads are still uncredited. A stat nobody in the role has
@@ -327,9 +337,11 @@ const wavg=(l,f,w)=>{let s=0,t=0;l.forEach(a=>{const v=f(a),x=w(a);if(v!=null){s
 function rawFor(p){
   const mine=attributed(p.id,p.role), {tot}=W(), P=prod();
   const spend=mine.reduce((t,a)=>t+a.s,0), rev=mine.reduce((t,a)=>t+a.rev,0);
+  const every=attributedAll(p.id,p.role), spendAll=every.reduce((t,a)=>t+a.s,0);
   const v=p.role==='ED'?P.E[p.id]:P.C[p.id];
   return {mine, spend, rev, prodN: v?(p.role==='ED'?v.delivered:v.briefs):null,
-    share: tot?100*spend/tot:0, roas: spend?rev/spend:null,
+    nAll: every.length, live: every.filter(a=>a.live).length, spendAll,
+    share: tot?100*spendAll/tot:0, roas: spend?rev/spend:null,
     nBT: mine.filter(a=>a.v==='Breakthrough').length, nSW: mine.filter(a=>a.v==='Spend Winner').length, nKPI: mine.filter(a=>a.v==='KPI Winner').length};
 }
 const TEAMC={};
@@ -337,7 +349,7 @@ function teamMax(role){
   const key=period+'|'+role; if(TEAMC[key]) return TEAMC[key];
   const rs=PEOPLE.filter(p=>p.role===role).map(rawFor), mx=f=>Math.max(0,...rs.map(f).filter(x=>x!=null));
   return TEAMC[key]={prodN:Math.max(3,mx(r=>r.prodN)),   // 1 brief out of a best of 1 should not read as a 95
-     share:mx(r=>r.share), nBT:mx(r=>r.nBT), nSW:mx(r=>r.nSW), nKPI:mx(r=>r.nKPI)};
+     live:mx(r=>r.live), spendAll:mx(r=>r.spendAll), share:mx(r=>r.share), nBT:mx(r=>r.nBT), nSW:mx(r=>r.nSW), nKPI:mx(r=>r.nKPI)};
 }
 const rel=(v,max)=>max>0&&v!=null?Math.round(60+35*v/max):null;
 function statsFor(p){
@@ -350,14 +362,18 @@ function statsFor(p){
   const noAttr=has?'no ads credited to them in the top '+list.length:'no ads credited yet';
   const pct=v=>v.toFixed(v>=10||v===0?0:1)+'%';
   const nobody=' (nobody on the team has one yet, so it does not count toward the rating)';
-  if(p.role==='ED') S.push(['DLV', rel(R.prodN,M.prodN), R.prodN!=null?`${R.prodN} ads delivered (Final date in the window)`:'no ClickUp tasks yet','front', R.prodN!=null?String(R.prodN):null]);
-  else S.push(['BRF', rel(R.prodN,M.prodN), R.prodN!=null?`${R.prodN} briefs created in ClickUp`:'no ClickUp tasks yet','front', R.prodN!=null?String(R.prodN):null]);
-  S.push(['ADSP', has?rel(R.share,M.share):null, has?`${pct(R.share)} of all Meta spend · ${money(spend)} of ${money(tot)}`:noAttr,'front', has?pct(R.share):null]);
+  // Joel, 30 Nov: ads live and $ spent lead the card; ClickUp briefs / deliveries move to the back.
+  const anyCredit=R.nAll>0||W().full.some(attributedAd), noCredit=anyCredit?'no ads credited to them in this window':'no ads credited yet';
+  const {liveDay}=W();
+  S.push(['LIVE', anyCredit?rel(R.live,M.live):null, anyCredit?`${R.live} of their ads live in the account (spent on ${liveDay?fmtDay(liveDay):'the window'})`:noCredit,'front', anyCredit?String(R.live):null]);
+  S.push(['SPENT', anyCredit?rel(R.spendAll,M.spendAll):null, anyCredit?`${money(R.spendAll)} on ${R.nAll} credited ad${R.nAll===1?'':'s'}, ${pct(R.share)} of ${money(tot)} account spend`:noCredit,'front', anyCredit?money(R.spendAll):null]);
   S.push(['BRK', has?rel(R.nBT,M.nBT):null, has?`${R.nBT} breakthrough${R.nBT===1?'':'s'}: 10%+ of weekly spend at ${KPI_ROAS.toFixed(1)}+ ROAS while the account budget grew 10%+`+(M.nBT?'':nobody):noAttr,'front', has?String(R.nBT):null]);
   S.push(['SPND', has?rel(R.nSW,M.nSW):null, has?`${R.nSW} spend winner${R.nSW===1?'':'s'}: 10%+ of weekly spend, budget not growing on it`+(M.nSW?'':nobody):noAttr,'front', has?String(R.nSW):null]);
   S.push(['KPI', has?rel(R.nKPI,M.nKPI):null, has?`${R.nKPI} KPI winner${R.nKPI===1?'':'s'}: under the 10% line at ${KPI_ROAS.toFixed(1)}+ ROAS (3+ purchases)`+(M.nKPI?'':nobody):noAttr,'front', has?String(R.nKPI):null]);
   S.push(['ROAS', R.roas!=null&&acct?clamp(Math.round(72+60*(R.roas-acct)),50,95):null, R.roas!=null?`${R.roas.toFixed(2)} blended ROAS on ${money(spend)} (top ads overall: ${acct?acct.toFixed(2):'–'})`:noAttr,'front', R.roas!=null?R.roas.toFixed(2):null]);
   // back of the card: softer metrics
+  if(p.role==='ED') S.push(['DLV', rel(R.prodN,M.prodN), R.prodN!=null?`${R.prodN} ads delivered (Final date in the window, ClickUp)`:'no ClickUp tasks yet','back', R.prodN!=null?String(R.prodN):null]);
+  else S.push(['BRF', rel(R.prodN,M.prodN), R.prodN!=null?`${R.prodN} briefs created in ClickUp`:'no ClickUp tasks yet','back', R.prodN!=null?String(R.prodN):null]);
   S.push(['HOOK', hook!=null?clamp(Math.round(30+1.15*hook),35,99):null, hook!=null?'3s views / impressions on their videos':'no credited videos','back', hook!=null?hook.toFixed(0)+'%':null]);
   S.push(['HOLD', hold!=null?clamp(Math.round(40+2*hold),35,99):null, hold!=null?'thruplays / 3s views on their videos':'no credited videos','back', hold!=null?hold.toFixed(0)+'%':null]);
   if(p.role==='ED'){ const v=P.E[p.id]||{};
@@ -393,7 +409,7 @@ function cardHTML(p){
     '<div class="lay l-st">'+stats+'</div><div class="lay l-foot">'+esc(foot)+'</div>'+
     (sp?'<span class="badge">'+WIN[period].tag+'</span>':'')+'<div class="gloss shield"></div></div>'+
     '<div class="side back3d"><div class="edge e1 shield"></div><div class="bgface shield"></div>'+
-    '<div class="bk'+(st.length>8?' dense':'')+'"><h4>'+esc(p.name)+'<small>'+esc(WIN[period].label)+' · '+esc(p.roleName)+'</small></h4>'+rows+
+    '<div class="bk'+(st.length>8?' dense':'')+(st.length>11?' xdense':'')+'"><h4>'+esc(p.name)+'<small>'+esc(WIN[period].label)+' · '+esc(p.roleName)+'</small></h4>'+rows+
     '<div class="hint">'+(b?'Rating includes +3 for '+esc(WIN[period].special)+' · ':'')+'Tap to flip back</div></div></div></div></button>';
 }
 function bestWorst(p){
