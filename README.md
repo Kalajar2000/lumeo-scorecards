@@ -8,6 +8,14 @@ Daily creative scorecards for the Lumeo team, served by GitHub Pages. The all-ti
 - `daily.json` holds Meta spend, revenue, purchases, impressions, 3s views and thruplays per ad per day, from Sep 28 2026. Every morning the Make scenario "Lumeo: Scorecard daily data (Meta per ad per day)" re-pulls the last 3 days and today so far (Meta keeps adjusting recent days) and keeps the rest. Run it on demand with `since` / `until` to re-pull any dates.
 - `index.html`, `style.css`, `app.js` are the page. Pick Day, Week (Mon to Sun), Month (calendar month), Range (last 7 / 14 / 30 days, this or last month, or any From / To dates, like Ads Manager) or Lifetime. Windows come from `daily.json`; anything before daily data starts falls back to the weekly rows in `data.json`. Link to a view with `?p=d:2026-11-26`, `?p=w:2026-11-23`, `?p=m:2026-11`, `?p=r:2026-11-01_2026-11-15` or `?p=life`. All windows analyse the top 9 ads by spend (Lifetime the top 10).
 
+## Ads live and ad spend
+
+Joel's ask (30 Nov): ads live and $ spent lead every card, ClickUp briefs move to the back.
+
+- Top of section 2 shows the account: ads live and total Meta ad spend in the window. Spend comes from `daily.json`, so it follows the window and refreshes every morning.
+- Ads live = ads switched on in Meta right now (effective status ACTIVE), spending or not (Santi, 1 Dec). It is a current count, the same in every window. It reads `active` in `media.json` (how many ACTIVE VFO ads carry that name), written every morning by the Make previews scenario. Until that field exists the page falls back to ads that spent on the last full day and says so under the number.
+- Every card (CS and editors) has LIVE (their credited ads live now) and SPENT (Meta spend on all their credited ads in the window, plus % of account spend) on the front. BRF briefs (CS) and DLV delivered (editors) from ClickUp are on the back. Credit = ClickUp task by DCT, else picks.json.
+
 ## Verdicts (IDGAF)
 
 Joel's IDGAF doc is the rule, and the scorecard, the Monday ClickUp sync (Make 7107864) and the ads site (lumeo-ads-lab-log `tools/ads/build.py` `verdict()`) all use the same code path. An ad takes its concept's verdict (concept = DCT number or creator). Pool = all Meta spend in the account, by Monday week.
