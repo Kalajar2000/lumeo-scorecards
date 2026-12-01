@@ -183,6 +183,29 @@ function rowsFor(w){
     return {rows:out,src:'daily'}; }
   return {rows:(D.ad_weekly||[]).filter(r=>r.week>=w.from&&r.week<=w.to),src:'weekly'};
 }
+/* Who made an ad. Any ad whose DCT has a ClickUp task takes CS / Editor from that task. Picks fill whatever the task leaves empty.
+   A DCT number shared by two or more ClickUp tasks is ambiguous, so it is skipped.
+   DCT numbers under TRACK_FROM were reused (old ads 1..765 vs new briefs), so an ad only counts for the task
+   when it first spent on or after the brief date minus 3 days (brief date = Started, else the name's W-week Monday, else Created). */
+function creditFor(name, dct){
+  const t0 = dct ? tasksByDct[dct] : null;
+  const pk = pickFor(name);
+  const tcs = t0 ? personId(t0.cs) : null, ted = t0 ? personId(t0.editor) : null;
+  const t = t0 && (dctCount[dct]||0) < 2 && (dct>=TRACK_FROM || tcs || ted) && (dct>=TRACK_FROM || adFitsBrief(name,t0)) ? t0 : null;
+  const cs = real(t && tcs) || (pk ? real(personId(pk.cs)) : null), ed = real(t && ted) || (pk ? real(personId(pk.ed)) : null);
+  return {task:t||null, cs, ed, csFrom: real(t && tcs) ? 'ClickUp' : cs ? 'pick' : null, edFrom: real(t && ted) ? 'ClickUp' : ed ? 'pick' : null,
+    src: t ? 'ClickUp' : pk ? 'Saved pick' : null, unmatched: dct>=TRACK_FROM && !t};
+}
+/* Ads live = ads switched on in Meta right now (effective status ACTIVE), whether or not they spent.
+   media.json `active` = how many ACTIVE ads in the VFO account carry that name, written every morning by the Make previews scenario.
+   Until that field shows up, an ad counts as live if it spent on the last full day. */
+const HAS_STATUS = Object.values(MEDIA).some(m=>m && m.active!=null);
+const LIVE = (()=>{ const out=[];
+  if(HAS_STATUS) Object.entries(MEDIA).forEach(([name,m])=>{ if(m&&m.active>0) out.push({name, n:+m.active}); });
+  else if(LAST_FULL&&DAILY) [...new Set((DAILY.days[LAST_FULL]||[]).filter(r=>r[1]>0).map(r=>DAILY.ads[r[0]]))].forEach(name=>out.push({name,n:1}));
+  out.forEach(a=>Object.assign(a, creditFor(a.name, dctOf[a.name]||parseDct(a.name))));
+  return {list:out, n:out.reduce((t,a)=>t+a.n,0)}; })();
+const liveOf = (id,role) => LIVE.list.filter(a=>(role==='CS'?a.cs:a.ed)===id).reduce((t,a)=>t+a.n,0);
 const cache = {};
 function adsFor(p){
   if(cache[p]) return cache[p];
@@ -202,29 +225,11 @@ function adsFor(p){
     a.vinfo = info;
     a.share = tot ? a.s/tot : 0;
     a.prof = a.r>=bar;
-    // Any ad whose DCT has a ClickUp task takes CS / Editor from that task. Picks fill whatever the task leaves empty.
-    const t0 = a.dct ? tasksByDct[a.dct] : null;
-    const pk = pickFor(a.name);
-    const tcs = t0 ? personId(t0.cs) : null, ted = t0 ? personId(t0.editor) : null;
-    // A DCT number shared by two or more ClickUp tasks is ambiguous, so it is skipped.
-    // DCT numbers under TRACK_FROM were reused (old ads 1..765 vs new briefs), so an ad only counts for the task
-    // when it first spent on or after the brief date minus 3 days (brief date = Started, else the name's W-week Monday, else Created).
-    const t = t0 && (dctCount[a.dct]||0) < 2 && (a.dct>=TRACK_FROM || tcs || ted) && (a.dct>=TRACK_FROM || adFitsBrief(a.name,t0)) ? t0 : null;
-    a.task=t||null;
-    a.cs = real(t && tcs) || (pk ? real(personId(pk.cs)) : null);
-    a.ed = real(t && ted) || (pk ? real(personId(pk.ed)) : null);
-    a.csFrom = real(t && tcs) ? 'ClickUp' : a.cs ? 'pick' : null;
-    a.edFrom = real(t && ted) ? 'ClickUp' : a.ed ? 'pick' : null;
-    a.src = t ? 'ClickUp' : pk ? 'Saved pick' : null;
-    a.unmatched = a.dct>=TRACK_FROM && !t;
+    Object.assign(a, creditFor(a.name, a.dct));
   });
   list.sort((x,y)=>y.s-x.s);
-  // Ads live = ads that spent on the window's last full day (today so far only in a Day view). Before daily data, ads with spend in the window.
-  const liveDay = src!=='daily' ? null : w.kind==='day' ? w.from : (([d])=>d<w.from?[w.to,THRU].sort()[0]:d)([w.to, LAST_FULL||w.to].sort());
-  const liveSet = new Set(liveDay ? (DAILY.days[liveDay]||[]).filter(r=>r[1]>0).map(r=>DAILY.ads[r[0]]) : list.filter(a=>a.s>0).map(a=>a.name));
-  list.forEach(a=>{ a.live=liveSet.has(a.name); });
   const all=list.slice(0,TOP_N[w.kind]||9);   // only the top N ads by spend are analysed and shown
-  return cache[p]={list:all,full:list,tot,bar,src,liveDay,liveN:liveSet.size};
+  return cache[p]={list:all,full:list,tot,bar,src};
 }
 const W = () => adsFor(period);
 const VCLS = {'Breakthrough':'bt','Spend Winner':'spend','KPI Winner':'kpi','Loser':'lose','Too early':'early'};
@@ -240,9 +245,8 @@ function renderWinners(){
   $('#flowPicks').textContent=`${done} of ${list.length} top ads credited`;
   const n=v=>list.filter(a=>a.v===v).length;
   $('#winTitle').textContent=`Top ${N} ads by spend`;
-  const {liveDay,liveN}=W();
-  $('#acctLive').textContent=liveN.toLocaleString();
-  $('#acctLiveNote').textContent=liveDay?`ads that spent on ${fmtDay(liveDay)}${soFar(liveDay)?' (so far)':''}`:'ads with spend in the window (weekly numbers)';
+  $('#acctLive').textContent=LIVE.n.toLocaleString();
+  $('#acctLiveNote').textContent=HAS_STATUS?'switched on in Meta right now, spending or not':`ads that spent on ${fmtDay(LAST_FULL)} (on/off status not loaded yet)`;
   $('#acctSpend').textContent='$'+Math.round(tot).toLocaleString();
   $('#acctSpendNote').textContent=`all Meta spend, ${WIN[period].label}${soFar(WIN[period].to)?' (so far)':''}`;
   $('#winSub').textContent=`${WIN[period].label}: ${money(tot)} spent across ${full.length} ads. Showing the top ${list.length} by spend. IDGAF rules: KPI ${bar.toFixed(1)} ROAS, share line 10% of weekly account spend`+
@@ -340,7 +344,7 @@ function rawFor(p){
   const every=attributedAll(p.id,p.role), spendAll=every.reduce((t,a)=>t+a.s,0);
   const v=p.role==='ED'?P.E[p.id]:P.C[p.id];
   return {mine, spend, rev, prodN: v?(p.role==='ED'?v.delivered:v.briefs):null,
-    nAll: every.length, live: every.filter(a=>a.live).length, spendAll,
+    nAll: every.length, live: liveOf(p.id,p.role), spendAll,
     share: tot?100*spendAll/tot:0, roas: spend?rev/spend:null,
     nBT: mine.filter(a=>a.v==='Breakthrough').length, nSW: mine.filter(a=>a.v==='Spend Winner').length, nKPI: mine.filter(a=>a.v==='KPI Winner').length};
 }
@@ -364,8 +368,7 @@ function statsFor(p){
   const nobody=' (nobody on the team has one yet, so it does not count toward the rating)';
   // Joel, 30 Nov: ads live and $ spent lead the card; ClickUp briefs / deliveries move to the back.
   const anyCredit=R.nAll>0||W().full.some(attributedAd), noCredit=anyCredit?'no ads credited to them in this window':'no ads credited yet';
-  const {liveDay}=W();
-  S.push(['LIVE', anyCredit?rel(R.live,M.live):null, anyCredit?`${R.live} of their ads live in the account (spent on ${liveDay?fmtDay(liveDay):'the window'})`:noCredit,'front', anyCredit?String(R.live):null]);
+  S.push(['LIVE', rel(R.live,M.live), `${R.live} of their ads live in the account right now${HAS_STATUS?' (switched on, spending or not)':''}`,'front', String(R.live)]);
   S.push(['SPENT', anyCredit?rel(R.spendAll,M.spendAll):null, anyCredit?`${money(R.spendAll)} on ${R.nAll} credited ad${R.nAll===1?'':'s'}, ${pct(R.share)} of ${money(tot)} account spend`:noCredit,'front', anyCredit?money(R.spendAll):null]);
   S.push(['BRK', has?rel(R.nBT,M.nBT):null, has?`${R.nBT} breakthrough${R.nBT===1?'':'s'}: 10%+ of weekly spend at ${KPI_ROAS.toFixed(1)}+ ROAS while the account budget grew 10%+`+(M.nBT?'':nobody):noAttr,'front', has?String(R.nBT):null]);
   S.push(['SPND', has?rel(R.nSW,M.nSW):null, has?`${R.nSW} spend winner${R.nSW===1?'':'s'}: 10%+ of weekly spend, budget not growing on it`+(M.nSW?'':nobody):noAttr,'front', has?String(R.nSW):null]);

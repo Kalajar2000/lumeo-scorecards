@@ -12,9 +12,9 @@ Daily creative scorecards for the Lumeo team, served by GitHub Pages. The all-ti
 
 Joel's ask (30 Nov): ads live and $ spent lead every card, ClickUp briefs move to the back.
 
-- Top of section 2 shows the account: ads live (distinct ad names that spent on the window's last full day; in a Day view, that day, so far if it is today) and total Meta ad spend in the window. Both come from `daily.json`, so they refresh with it every morning. Windows before daily data starts fall back to ads with spend in the window.
-- Every card (CS and editors) has LIVE (their credited ads live, same rule) and SPENT (Meta spend on all their credited ads in the window, plus % of account spend) on the front. BRF briefs (CS) and DLV delivered (editors) from ClickUp are on the back. Credit = ClickUp task by DCT, else picks.json, across every ad in the window, not only the top 9.
-- "Live" means delivered, not Meta's ACTIVE status: `daily.json` has no status field. An ad switched on but not spending doesn't count.
+- Top of section 2 shows the account: ads live and total Meta ad spend in the window. Spend comes from `daily.json`, so it follows the window and refreshes every morning.
+- Ads live = ads switched on in Meta right now (effective status ACTIVE), spending or not (Santi, 1 Dec). It is a current count, the same in every window. It reads `active` in `media.json` (how many ACTIVE VFO ads carry that name), written every morning by the Make previews scenario. Until that field exists the page falls back to ads that spent on the last full day and says so under the number.
+- Every card (CS and editors) has LIVE (their credited ads live now) and SPENT (Meta spend on all their credited ads in the window, plus % of account spend) on the front. BRF briefs (CS) and DLV delivered (editors) from ClickUp are on the back. Credit = ClickUp task by DCT, else picks.json.
 
 ## Verdicts (IDGAF)
 
