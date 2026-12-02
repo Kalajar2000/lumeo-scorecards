@@ -305,14 +305,29 @@ $('#wgrid').addEventListener('change',async e=>{
   ['cs','ed'].forEach(k=>{ if(!real(cur[k])) delete cur[k]; });
   PICKS[name]=cur; Object.keys(cache).forEach(k=>delete cache[k]); Object.keys(TEAMC).forEach(k=>delete TEAMC[k]); renderAll();
   toast(`Saving ${ad}…`);
+  // the webhook only accepts names on the dropdown lists; a name from the ad set name it would refuse stays off the request
+  if(!CS_OPTS.includes(cur.cs)) delete cur.cs; if(!ED_OPTS.includes(cur.ed)) delete cur.ed;
   try{
-    const r=await fetch(PICK_HOOK+'?'+new URLSearchParams({ad:name,cs:cur.cs||'',ed:cur.ed||''}));
-    const j=await r.json().catch(()=>({ok:r.ok}));
-    if(!r.ok||j.ok===false) throw new Error(j.error||r.status);
+    // up to 5 tries with backoff: two saves at the same moment can collide on GitHub. A refused name is not retried.
+    let ok=false, why='';
+    for(let i=0;i<5&&!ok;i++){
+      if(i) await new Promise(r=>setTimeout(r,1200*2**(i-1)+Math.random()*800));
+      try{
+        const r=await fetch(PICK_HOOK+'?'+new URLSearchParams({ad:name,cs:cur.cs||'',ed:cur.ed||''}),{cache:'no-store'});
+        const j=await r.json().catch(()=>null);
+        if(j&&j.ok===false&&/^bad /.test(j.error||'')){ why=j.error; break; }
+        const got=j&&j.picks?(j.picks[name]||{}):null;
+        ok = !!(r.ok&&j&&j.ok&&(!got||((got.cs||'')===(cur.cs||'')&&(got.ed||'')===(cur.ed||''))));
+        if(ok&&j.picks){ PICKS=j.picks; PICKS[name]=cur; }
+        else why=(j&&j.error)||String(r.status);
+      }catch(e2){ why='no answer'; }
+    }
+    if(!ok) throw new Error(why);
+    Object.keys(cache).forEach(k=>delete cache[k]); Object.keys(TEAMC).forEach(k=>delete TEAMC[k]); renderAll();
     toast(`Saved for everyone: ${name.replace(/^set:/,"ad set ")} · CS ${cur.cs||'–'} · ED ${cur.ed||'–'}`);
   }catch(err){
     PICKS[name]=prev; Object.keys(cache).forEach(k=>delete cache[k]); Object.keys(TEAMC).forEach(k=>delete TEAMC[k]); renderAll();
-    toast(`Could not save ${ad}. Try again.`);
+    toast(`NOT saved: ${ad}. Try again in a minute.`);
   }
 });
 
