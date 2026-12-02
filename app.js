@@ -23,7 +23,7 @@ const money = v => v>=1000 ? '$'+(v/1000).toFixed(v>=10000?0:1)+'K' : '$'+Math.r
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const personId = s => { if(!s) return null; const k=String(s).toLowerCase(); const p=PEOPLE.find(x=>x.id.toLowerCase()===k||x.name.toLowerCase()===k); return p?p.id:String(s); };   // ClickUp writes "dalydee" for Daly
 
-let D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null;
+let D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={};
 try{
   const bust='?t='+Date.now();
   D = await (await fetch('data.json'+bust)).json();
@@ -31,6 +31,8 @@ try{
   try{ const r=await fetch('https://api.github.com/repos/Kalajar2000/lumeo-scorecards/contents/picks.json?ref=main',{headers:{Accept:'application/vnd.github.raw+json'},cache:'no-store'}); if(!r.ok) throw 0; PICKS=await r.json(); }
   catch(e){ try{ PICKS = await (await fetch('picks.json'+bust)).json(); }catch(e2){} }
   try{ LINKS = await (await fetch('links.json'+bust)).json(); }catch(e){}
+  // Ad name -> credit key from the VFO credit list (lumeo-ads-lab-log credit.html). Credit is saved by ad set there.
+  try{ CMAP = (await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json()).map||{}; }catch(e){}
   try{ MEDIA = await (await fetch('media.json'+bust)).json(); }catch(e){}
   try{ DAILY = await (await fetch('daily.json'+bust)).json(); if(!DAILY||!DAILY.days) DAILY=null; }catch(e){}
 }catch(e){ $('#title').textContent='Scorecards'; $('#updated').textContent='Could not load data.json yet.'; return; }
@@ -40,7 +42,11 @@ try{
 const PICK_HOOK='https://hook.us2.make.com/0gz3b5w3gedfdh2ubx3ijd1v16r70j2m';
 const CS_OPTS=['Victor','Joel','Richard','Alex'], ED_OPTS=['Hamid','Daly','techkidd','Eren','Joe'];
 const real = v => v && !/^(other|creator)$/i.test(String(v)) ? v : null;   // "Other" means nobody picked yet
-const pickFor=name=>PICKS[name]||null;
+/* Credit key: "set:<ad set name>" when the VFO credit list credits the ad by ad set, else the ad name.
+   A pick saved for the key wins, field by field, over an older pick saved by ad name. */
+const keyOf=name=>CMAP[name]||name;
+const pickFor=name=>{ const k=PICKS[keyOf(name)]||{}, a=PICKS[name]||{}; if(!PICKS[keyOf(name)]&&!PICKS[name]) return null;
+  return {cs: real(k.cs)?k.cs:a.cs, ed: real(k.ed)?k.ed:a.ed}; };
 /* Thumbnail and preview link per ad. media.json is rebuilt every day by the Make scenario "Lumeo: Scorecard ad previews". */
 const mediaFor=name=>{ const m=MEDIA[name]||{}; return {preview:m.preview||LINKS[name]||'', thumb:m.thumb||m.thumb_src||'', video:m.video_src||'', embed:m.embed||''}; };
 const toast=m=>{const t=$('#toast'); t.textContent=m; t.classList.add('on'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('on'),2200);};
@@ -288,19 +294,19 @@ player.addEventListener('click',e=>{ if(e.target===player) closePlayer(); });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!player.hidden) closePlayer(); });
 $('#wgrid').addEventListener('change',async e=>{
   const el=e.target; if(!el.matches('select[data-ad]')) return;
-  const name=el.dataset.ad, prev=Object.assign({},PICKS[name]||{});
-  const cur=Object.assign({},prev); if(el.dataset.role==='CS') cur.cs=el.value||undefined; else cur.ed=el.value||undefined;
+  const ad=el.dataset.ad, name=keyOf(ad), prev=Object.assign({},PICKS[name]||{});
+  const cur=Object.assign({},pickFor(ad)||{}); if(el.dataset.role==='CS') cur.cs=el.value||undefined; else cur.ed=el.value||undefined;
   ['cs','ed'].forEach(k=>{ if(!real(cur[k])) delete cur[k]; });
   PICKS[name]=cur; Object.keys(cache).forEach(k=>delete cache[k]); Object.keys(TEAMC).forEach(k=>delete TEAMC[k]); renderAll();
-  toast(`Saving ${name}…`);
+  toast(`Saving ${ad}…`);
   try{
     const r=await fetch(PICK_HOOK+'?'+new URLSearchParams({ad:name,cs:cur.cs||'',ed:cur.ed||''}));
     const j=await r.json().catch(()=>({ok:r.ok}));
     if(!r.ok||j.ok===false) throw new Error(j.error||r.status);
-    toast(`Saved for everyone: ${name} · CS ${cur.cs||'–'} · ED ${cur.ed||'–'}`);
+    toast(`Saved for everyone: ${name.replace(/^set:/,"ad set ")} · CS ${cur.cs||'–'} · ED ${cur.ed||'–'}`);
   }catch(err){
     PICKS[name]=prev; Object.keys(cache).forEach(k=>delete cache[k]); Object.keys(TEAMC).forEach(k=>delete TEAMC[k]); renderAll();
-    toast(`Could not save ${name}. Try again.`);
+    toast(`Could not save ${ad}. Try again.`);
   }
 });
 
