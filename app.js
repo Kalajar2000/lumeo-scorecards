@@ -23,13 +23,14 @@ const money = v => v>=1000 ? '$'+(v/1000).toFixed(v>=10000?0:1)+'K' : '$'+Math.r
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const personId = s => { if(!s) return null; const k=String(s).toLowerCase(); const p=PEOPLE.find(x=>x.id.toLowerCase()===k||x.name.toLowerCase()===k); return p?p.id:String(s); };   // ClickUp writes "dalydee" for Daly
 
-let D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={};
+let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={};
 try{
   const bust='?t='+Date.now();
   D = await (await fetch('data.json'+bust)).json();
   // Read picks straight from the repo so a pick saved a minute ago shows before Pages redeploys. Falls back to the Pages copy.
   try{ const r=await fetch('https://api.github.com/repos/Kalajar2000/lumeo-scorecards/contents/picks.json?ref=main',{headers:{Accept:'application/vnd.github.raw+json'},cache:'no-store'}); if(!r.ok) throw 0; PICKS=await r.json(); }
   catch(e){ try{ PICKS = await (await fetch('picks.json'+bust)).json(); }catch(e2){} }
+  SERVER = PICKS;
   try{ LINKS = await (await fetch('links.json'+bust)).json(); }catch(e){}
   // Ad name -> credit key from the VFO credit list (lumeo-ads-lab-log credit.html). Credit is saved by ad set there.
   try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; }catch(e){}
@@ -313,10 +314,11 @@ function savePick(kind, key, f, value, what){
   PICKS=PS.local(PICKS, kind, key, f, value); resetCaches(); renderAll();
   toast(`Saving ${what}…`);
   saveQ=saveQ.then(async()=>{
-    const res = kind==='v' ? await PS.setVerdict(prev,key,value) : await PS.setField(prev,key,f,value);
+    const res = kind==='v' ? await PS.setVerdict(SERVER,key,value) : await PS.setField(SERVER,key,f,value);   // from the server copy, not the optimistic one
+    if(res.picks) SERVER = res.picks;
     if(res.ok){ PICKS = res.picks || PS.local(PICKS,kind,key,f,value); resetCaches(); renderAll();
       toast(`Saved for everyone: ${what} · ${kind==='v'?(value||'back to auto'):(f==='cs'?'CS ':'ED ')+(value==='none'?'no editor':value||'–')}`); return; }
-    PICKS = res.picks || prev; resetCaches(); renderAll();
+    PICKS = SERVER; resetCaches(); renderAll();
     toast(`NOT saved: ${what}. ${res.error} Try again in a minute.`);
   });
 }
