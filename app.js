@@ -23,7 +23,7 @@ const money = v => v>=1000 ? '$'+(v/1000).toFixed(v>=10000?0:1)+'K' : '$'+Math.r
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const personId = s => { if(!s) return null; const k=String(s).toLowerCase(); const p=PEOPLE.find(x=>x.id.toLowerCase()===k||x.name.toLowerCase()===k); return p?p.id:String(s); };   // ClickUp writes "dalydee" for Daly
 
-let D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={};
+let D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={};
 try{
   const bust='?t='+Date.now();
   D = await (await fetch('data.json'+bust)).json();
@@ -32,7 +32,7 @@ try{
   catch(e){ try{ PICKS = await (await fetch('picks.json'+bust)).json(); }catch(e2){} }
   try{ LINKS = await (await fetch('links.json'+bust)).json(); }catch(e){}
   // Ad name -> credit key from the VFO credit list (lumeo-ads-lab-log credit.html). Credit is saved by ad set there.
-  try{ CMAP = (await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json()).map||{}; }catch(e){}
+  try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; }catch(e){}
   try{ MEDIA = await (await fetch('media.json'+bust)).json(); }catch(e){}
   try{ DAILY = await (await fetch('daily.json'+bust)).json(); if(!DAILY||!DAILY.days) DAILY=null; }catch(e){}
 }catch(e){ $('#title').textContent='Scorecards'; $('#updated').textContent='Could not load data.json yet.'; return; }
@@ -41,7 +41,7 @@ try{
    through the Make webhook "Lumeo: Scorecard save CS/Editor pick", which commits picks.json to the repo. */
 const PICK_HOOK='https://hook.us2.make.com/0gz3b5w3gedfdh2ubx3ijd1v16r70j2m';
 const CS_OPTS=['Victor','Joel','Richard','Alex'], ED_OPTS=['Hamid','Daly','techkidd','Eren','Joe'];
-const real = v => v && !/^(other|creator)$/i.test(String(v)) ? v : null;   // "Other" means nobody picked yet
+const real = v => v && !/^(other|creator|none)$/i.test(String(v)) ? v : null;   // "Other" means nobody picked yet; "none" = no editor (static)
 /* Credit key: "set:<ad set name>" when the VFO credit list credits the ad by ad set, else the ad name.
    A pick saved for the key wins, field by field, over an older pick saved by ad name. */
 const keyOf=name=>CMAP[name]||name;
@@ -196,13 +196,19 @@ function rowsFor(w){
    DCT numbers under TRACK_FROM were reused (old ads 1..765 vs new briefs), so an ad only counts for the task
    when it first spent on or after the brief date minus 3 days (brief date = Started, else the name's W-week Monday, else Created). */
 function creditFor(name, dct){
+  if(SETDCT[name]) dct = SETDCT[name];   // the ad set's DCT tag beats a number guessed from the ad name
   const t0 = dct ? tasksByDct[dct] : null;
   const pk = pickFor(name);
   const tcs = t0 ? personId(t0.cs) : null, ted = t0 ? personId(t0.editor) : null;
   const t = t0 && (dctCount[dct]||0) < 2 && (dct>=TRACK_FROM || tcs || ted) && (dct>=TRACK_FROM || adFitsBrief(name,t0)) ? t0 : null;
-  const cs = real(t && tcs) || (pk ? real(personId(pk.cs)) : null), ed = real(t && ted) || (pk ? real(personId(pk.ed)) : null);
-  return {task:t||null, cs, ed, csFrom: real(t && tcs) ? 'ClickUp' : cs ? 'pick' : null, edFrom: real(t && ted) ? 'ClickUp' : ed ? 'pick' : null,
-    src: t ? 'ClickUp' : pk ? 'Saved pick' : null, unmatched: dct>=TRACK_FROM && !t};
+  // Order: ClickUp task, then a saved pick, then the CS- / ED- part of the ad set name (credit_map.json set_credit).
+  const sc = SETCRED[name]||[];
+  const pcs = pk ? real(personId(pk.cs)) : null, ped = pk ? real(personId(pk.ed)) : null;
+  const scs = real(personId(sc[0])), sed = real(personId(sc[1]));
+  const cs = real(t && tcs) || pcs || scs, ed = real(t && ted) || ped || sed;
+  const from = (c,p,x)=> c ? 'ClickUp' : p ? 'pick' : x ? 'ad set' : null;
+  return {task:t||null, cs, ed, csFrom: from(real(t && tcs),pcs,scs), edFrom: from(real(t && ted),ped,sed),
+    src: t ? 'ClickUp' : pk ? 'Saved pick' : (scs||sed) ? 'Ad set name' : null, unmatched: dct>=TRACK_FROM && !t};
 }
 /* Ads live = ads switched on in Meta right now (effective status ACTIVE), whether or not they spent.
    media.json `active` = how many ACTIVE ads in the VFO account carry that name, written every morning by the Make previews scenario.
@@ -259,7 +265,7 @@ function renderWinners(){
   $('#acctSpendNote').textContent=`all Meta spend, ${WIN[period].label}${soFar(WIN[period].to)?' (so far)':''}`;
   $('#winSub').textContent=`${WIN[period].label}: ${money(tot)} spent across ${full.length} ads. Showing the top ${list.length} by spend. IDGAF rules: KPI ${bar.toFixed(1)} ROAS, share line 10% of weekly account spend`+
     `. In the top ${list.length}: ${n('Breakthrough')} Breakthrough, ${n('Spend Winner')} Spend Winner, ${n('KPI Winner')} KPI Winner, ${n('Too early')} too early.`;
-  const sel=(a,role,opts,cur)=>`<label class="pk"><span>${role}</span><select data-ad="${esc(a.name)}" data-role="${role}"><option value="">Pick…</option>${opts.map(o=>`<option${o===cur?' selected':''}>${o}</option>`).join('')}</select></label>`;
+  const sel=(a,role,opts,cur)=>`<label class="pk"><span>${role}</span><select data-ad="${esc(a.name)}" data-role="${role}"><option value="">Pick…</option>${(cur&&!opts.includes(cur)?[...opts,cur]:opts).map(o=>`<option${o===cur?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
   $('#wgrid').innerHTML = list.length ? list.map((a,i)=>{
     const type=`<span class="pill ${VCLS[a.v]}">${a.v}</span>`+(a.v!=='Too early'?`<span class="pill ${a.prof?'prof':'unprof'}">${a.prof?'Profitable':'Unprofitable'}</span>`:'');
     const fixed = a.csFrom==='ClickUp' && a.edFrom==='ClickUp';
@@ -295,7 +301,7 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!player.hidden) cl
 $('#wgrid').addEventListener('change',async e=>{
   const el=e.target; if(!el.matches('select[data-ad]')) return;
   const ad=el.dataset.ad, name=keyOf(ad), prev=Object.assign({},PICKS[name]||{});
-  const cur=Object.assign({},pickFor(ad)||{}); if(el.dataset.role==='CS') cur.cs=el.value||undefined; else cur.ed=el.value||undefined;
+  const sc0=SETCRED[ad]||[], cur=Object.assign({cs:real(sc0[0])||undefined, ed:sc0[1]||undefined},pickFor(ad)||{}); if(el.dataset.role==='CS') cur.cs=el.value||undefined; else cur.ed=el.value||undefined;
   ['cs','ed'].forEach(k=>{ if(!real(cur[k])) delete cur[k]; });
   PICKS[name]=cur; Object.keys(cache).forEach(k=>delete cache[k]); Object.keys(TEAMC).forEach(k=>delete TEAMC[k]); renderAll();
   toast(`Saving ${ad}…`);
