@@ -21,7 +21,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const money = v => v>=1000 ? '$'+(v/1000).toFixed(v>=10000?0:1)+'K' : '$'+Math.round(v);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
-const personId = s => { if(!s) return null; const p=PEOPLE.find(x=>x.id.toLowerCase()===String(s).toLowerCase()); return p?p.id:String(s); };
+const personId = s => { if(!s) return null; const k=String(s).toLowerCase(); const p=PEOPLE.find(x=>x.id.toLowerCase()===k||x.name.toLowerCase()===k); return p?p.id:String(s); };   // ClickUp writes "dalydee" for Daly
 
 let D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null;
 try{
@@ -115,8 +115,10 @@ const tasksByDct = {}, dctCount = {}; (D.tasks||[]).forEach(t=>{ if(!t.dct) retu
 const firstSeen = {}, seen=(n,d)=>{ if(!firstSeen[n]||d<firstSeen[n]) firstSeen[n]=d; };
 (D.ad_weekly||[]).forEach(r=>seen(r.ad,r.week));
 DAYS.forEach(d=>DAILY.days[d].forEach(r=>seen(DAILY.ads[r[0]],d)));
-const dctOf = {}; (D.ad_weekly||[]).forEach(r=>{ if(r.dct) dctOf[r.ad]=r.dct; });
-const parseDct = n => { const m=String(n).match(/DCT\s*#?\s*(\d{1,4})/i)||String(n).match(/(?:^|\D)(\d{1,3})(?:\D|$)/); return m?Number(m[1]):''; };
+/* DCT number from the ad name only. The old rule took any 1-3 digit number anywhere in the name, so "v1", "hook4",
+   "BFCM#002" or a trybe hash got credited to ClickUp tasks DCT 1-4 (Santi, 2 Dec). data.json's dct used that same loose rule, so it is ignored. */
+const dctOf = {};
+const parseDct = n => { n=String(n); const m=n.match(/DCT\s*#?\s*(\d{1,4})/i)||n.match(/^\s*V(\d{1,4})_W\d/i)||n.match(/^\s*Lumeo\s+(\d{2,4})\b/i)||n.match(/^\s*(?:batch\s*#?\s*|ad\s+)?(\d{1,4})(?!\d)/i); return m?Number(m[1]):''; };
 /* Concept key: same grouping as build.py concept_key(). */
 function conceptKey(name){
   const n=String(name||'').trim(); let m;
@@ -181,7 +183,7 @@ function rowsFor(w){
   if(DAILY_OK(w.from)){ const out=[];
     DAYS.forEach(d=>{ if(d<w.from||d>w.to) return; DAILY.days[d].forEach(r=>{ const ad=DAILY.ads[r[0]]; out.push({ad,dct:dctOf[ad]||parseDct(ad),spend:r[1],revenue:r[2],purchases:r[3],imp:r[4],v3:r[5],tp:r[6]}); }); });
     return {rows:out,src:'daily'}; }
-  return {rows:(D.ad_weekly||[]).filter(r=>r.week>=w.from&&r.week<=w.to),src:'weekly'};
+  return {rows:(D.ad_weekly||[]).filter(r=>r.week>=w.from&&r.week<=w.to).map(r=>({...r,dct:parseDct(r.ad)})),src:'weekly'};
 }
 /* Who made an ad. Any ad whose DCT has a ClickUp task takes CS / Editor from that task. Picks fill whatever the task leaves empty.
    A DCT number shared by two or more ClickUp tasks is ambiguous, so it is skipped.
@@ -334,7 +336,7 @@ function renderProd(){
 const attributed = (id,role) => W().list.filter(a=>(role==='CS'?a.cs:a.ed)===id);
 const attributedAll = (id,role) => W().full.filter(a=>(role==='CS'?a.cs:a.ed)===id);   // every credited ad in the window, not only the top N
 const wavg=(l,f,w)=>{let s=0,t=0;l.forEach(a=>{const v=f(a),x=w(a);if(v!=null){s+=v*x;t+=x;}});return t?s/t:null;};
-/* Card stats show real numbers. Each front stat also gets a 60-95 score against the best person in the same role in this
+/* Card stats show real numbers. Each Meta stat also gets a 60-95 score against the best person on the whole team in this
    window (best = 95, zero = 60; briefs and deliveries count against a best of at least 3), so ratings stay fair while most ads are still uncredited. A stat nobody in the role has
    scored yet (say, no breakthroughs this week) is shown but left out of the rating. ROAS is scored against the account's
    ROAS in the window (account level = 72). S entries: [label, score, description, side, shown value]. */
@@ -343,16 +345,23 @@ function rawFor(p){
   const spend=mine.reduce((t,a)=>t+a.s,0), rev=mine.reduce((t,a)=>t+a.rev,0);
   const every=attributedAll(p.id,p.role), spendAll=every.reduce((t,a)=>t+a.s,0);
   const v=p.role==='ED'?P.E[p.id]:P.C[p.id];
+  // Santi, 2 Dec: winners, breakthroughs and hit rate count over every credited ad in the window (by concept), not only the top N.
+  const revAll=every.reduce((t,a)=>t+a.rev,0), cv={};
+  every.forEach(a=>{ if(a.v==='Too early') return; const c=cv[a.concept]||(cv[a.concept]={v:a.v,s:0}); c.s+=a.s; });
+  const tested=Object.values(cv).filter(c=>c.s>=IDG.MIN_TEST), wins=tested.filter(c=>['Breakthrough','Spend Winner','KPI Winner'].includes(c.v));
+  const nOf=v=>tested.filter(c=>c.v===v).length;
   return {mine, spend, rev, prodN: v?(p.role==='ED'?v.delivered:v.briefs):null,
-    nAll: every.length, live: liveOf(p.id,p.role), spendAll,
-    share: tot?100*spendAll/tot:0, roas: spend?rev/spend:null,
-    nBT: mine.filter(a=>a.v==='Breakthrough').length, nSW: mine.filter(a=>a.v==='Spend Winner').length, nKPI: mine.filter(a=>a.v==='KPI Winner').length};
+    nAll: every.length, live: liveOf(p.id,p.role), spendAll, revAll,
+    share: tot?100*spendAll/tot:0, roas: spendAll?revAll/spendAll:null,
+    nTested: tested.length, nWins: wins.length, hit: tested.length?wins.length/tested.length:null,
+    nBT: nOf('Breakthrough'), nSW: nOf('Spend Winner'), nKPI: nOf('KPI Winner')};
 }
 const TEAMC={};
 function teamMax(role){
   const key=period+'|'+role; if(TEAMC[key]) return TEAMC[key];
-  const rs=PEOPLE.filter(p=>p.role===role).map(rawFor), mx=f=>Math.max(0,...rs.map(f).filter(x=>x!=null));
-  return TEAMC[key]={prodN:Math.max(3,mx(r=>r.prodN)),   // 1 brief out of a best of 1 should not read as a 95
+  // Santi, 2 Dec: Meta stats compare against the whole team (editors and CS together); briefs / deliveries stay per role.
+  const rs=PEOPLE.map(rawFor), rr=PEOPLE.filter(p=>p.role===role).map(rawFor), mx=f=>Math.max(0,...rs.map(f).filter(x=>x!=null));
+  return TEAMC[key]={prodN:Math.max(3,...rr.map(r=>r.prodN).filter(x=>x!=null)), hit:mx(r=>r.hit),   // 1 brief out of a best of 1 should not read as a 95
      live:mx(r=>r.live), spendAll:mx(r=>r.spendAll), share:mx(r=>r.share), nBT:mx(r=>r.nBT), nSW:mx(r=>r.nSW), nKPI:mx(r=>r.nKPI)};
 }
 const rel=(v,max)=>max>0&&v!=null?Math.round(60+35*v/max):null;
@@ -370,10 +379,12 @@ function statsFor(p){
   const anyCredit=R.nAll>0||W().full.some(attributedAd), noCredit=anyCredit?'no ads credited to them in this window':'no ads credited yet';
   S.push(['LIVE', rel(R.live,M.live), `${R.live} of their ads live in the account right now${HAS_STATUS?' (switched on, spending or not)':''}`,'front', String(R.live)]);
   S.push(['SPENT', anyCredit?rel(R.spendAll,M.spendAll):null, anyCredit?`${money(R.spendAll)} on ${R.nAll} credited ad${R.nAll===1?'':'s'}, ${pct(R.share)} of ${money(tot)} account spend`:noCredit,'front', anyCredit?money(R.spendAll):null]);
-  S.push(['BRK', has?rel(R.nBT,M.nBT):null, has?`${R.nBT} breakthrough${R.nBT===1?'':'s'}: 10%+ of weekly spend at ${KPI_ROAS.toFixed(1)}+ ROAS while the account budget grew 10%+`+(M.nBT?'':nobody):noAttr,'front', has?String(R.nBT):null]);
-  S.push(['SPND', has?rel(R.nSW,M.nSW):null, has?`${R.nSW} spend winner${R.nSW===1?'':'s'}: 10%+ of weekly spend, budget not growing on it`+(M.nSW?'':nobody):noAttr,'front', has?String(R.nSW):null]);
-  S.push(['KPI', has?rel(R.nKPI,M.nKPI):null, has?`${R.nKPI} KPI winner${R.nKPI===1?'':'s'}: under the 10% line at ${KPI_ROAS.toFixed(1)}+ ROAS (3+ purchases)`+(M.nKPI?'':nobody):noAttr,'front', has?String(R.nKPI):null]);
-  S.push(['ROAS', R.roas!=null&&acct?clamp(Math.round(72+60*(R.roas-acct)),50,95):null, R.roas!=null?`${R.roas.toFixed(2)} blended ROAS on ${money(spend)} (top ads overall: ${acct?acct.toFixed(2):'–'})`:noAttr,'front', R.roas!=null?R.roas.toFixed(2):null]);
+  S.push(['BRK', anyCredit?rel(R.nBT,M.nBT):null, anyCredit?`${R.nBT} breakthrough${R.nBT===1?'':'s'}: 10%+ of weekly spend at ${KPI_ROAS.toFixed(1)}+ ROAS while the account budget grew 10%+`+(M.nBT?'':nobody):noCredit,'front', anyCredit?String(R.nBT):null]);
+  S.push(['SPND', anyCredit?rel(R.nSW,M.nSW):null, anyCredit?`${R.nSW} spend winner${R.nSW===1?'':'s'}: 10%+ of weekly spend, budget not growing on it`+(M.nSW?'':nobody):noCredit,'front', anyCredit?String(R.nSW):null]);
+  S.push(['KPI', anyCredit?rel(R.nKPI,M.nKPI):null, anyCredit?`${R.nKPI} KPI winner${R.nKPI===1?'':'s'}: under the 10% line at ${KPI_ROAS.toFixed(1)}+ ROAS (3+ purchases)`+(M.nKPI?'':nobody):noCredit,'front', anyCredit?String(R.nKPI):null]);
+  const acctAll=tot?W().full.reduce((t,a)=>t+a.rev,0)/tot:null;
+  S.push(['ROAS', R.roas!=null&&acctAll?clamp(Math.round(72+60*(R.roas-acctAll)),50,95):null, R.roas!=null?`${R.roas.toFixed(2)} blended ROAS on all ${R.nAll} credited ads, ${money(R.spendAll)} (account: ${acctAll?acctAll.toFixed(2):'–'})`:noCredit,'front', R.roas!=null?R.roas.toFixed(2):null]);
+  S.push(['HIT', R.hit!=null&&M.hit>0?rel(R.hit,M.hit):null, R.nTested?`${R.nWins} of ${R.nTested} credited concepts ($100+) won (breakthrough, spend or KPI winner)`+(M.hit?'':nobody):noCredit,'back', R.nTested?`${Math.round(100*R.hit)}%`:null]);
   // back of the card: softer metrics
   if(p.role==='ED') S.push(['DLV', rel(R.prodN,M.prodN), R.prodN!=null?`${R.prodN} ads delivered (Final date in the window, ClickUp)`:'no ClickUp tasks yet','back', R.prodN!=null?String(R.prodN):null]);
   else S.push(['BRF', rel(R.prodN,M.prodN), R.prodN!=null?`${R.prodN} briefs created in ClickUp`:'no ClickUp tasks yet','back', R.prodN!=null?String(R.prodN):null]);
@@ -390,7 +401,10 @@ function statsFor(p){
   }
   return {S,mine};
 }
-const baseOvr=p=>{const v=statsFor(p).S.filter(s=>s[3]==='front').map(s=>s[1]).filter(x=>x!=null);return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):60;};
+/* Rating = weighted average (Santi, 2 Dec): breakthroughs, winners and hit rate weigh far more than ads live or spend.
+   A stat nobody on the team has scored is left out, so the weights of the rest carry it. */
+const WT={BRK:6, SPND:4, KPI:4, HIT:4, ROAS:2, SPENT:1, LIVE:1};
+const baseOvr=p=>{let t=0,n=0; statsFor(p).S.forEach(s=>{const w=WT[s[0]]; if(w&&s[1]!=null){t+=w*s[1];n+=w;}}); return n?Math.round(t/n):60;};
 const visiblePeople=()=>PEOPLE.filter(p=>!p.onlyIfAds||attributed(p.id,p.role).length);
 const special=()=>{const vp=visiblePeople();return vp.reduce((b,p)=>baseOvr(p)>baseOvr(b)?p:b,vp[0]);};
 const boost=p=>(SHORT()&&p===special())?3:0;
@@ -448,7 +462,7 @@ function renderCards(){
   wire($('#squad'));
   const n=W().list.filter(attributedAd).length;
   const N=W().list.length;
-  $('#footNote').textContent=(n?`Ratings use ${n} of the top ${N} ads (the ones with a CS or editor credited). `:`None of the top ${N} ads has a CS or editor credited yet, so ratings only use ClickUp production. `)+`Each stat is scored against the best person in the same role this window. Pick the CS / editor on uncredited ads above to fill the ratings in.`;
+  $('#footNote').textContent=`Rating weights: breakthroughs x6, spend winners x4, KPI winners x4, hit rate x4, ROAS x2, $ spent x1, ads live x1. Winners, hit rate and ROAS use every credited ad in the window. Each stat is scored against the best person on the whole team (best = 95, zero = 60). Pick the CS / editor on uncredited ads above to fill the ratings in.`;
 }
 function renderAll(){
   const w=WIN[period], src=W().src;
