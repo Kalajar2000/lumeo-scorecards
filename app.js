@@ -45,8 +45,10 @@ const real = v => v && !/^(other|creator|none)$/i.test(String(v)) ? v : null;   
 /* Credit key: "set:<ad set name>" when the VFO credit list credits the ad by ad set, else the ad name.
    A pick saved for the key wins, field by field, over an older pick saved by ad name. */
 const keyOf=name=>CMAP[name]||name;
-const pickFor=name=>{ const k=PICKS[keyOf(name)]||{}, a=PICKS[name]||{}; if(!PICKS[keyOf(name)]&&!PICKS[name]) return null;
-  return {cs: real(k.cs)?k.cs:a.cs, ed: real(k.ed)?k.ed:a.ed}; };
+/* pickstore.js (shared with the credit list) also reads names typed on the credit list and verdicts set by hand. */
+const PS=window.PickStore;
+const pickFor=name=>{ const cs=PS.get(PICKS,keyOf(name),'cs',name), ed=PS.get(PICKS,keyOf(name),'ed',name);
+  return cs||ed ? {cs, ed} : null; };
 /* Thumbnail and preview link per ad. media.json is rebuilt every day by the Make scenario "Lumeo: Scorecard ad previews". */
 const mediaFor=name=>{ const m=MEDIA[name]||{}; return {preview:m.preview||LINKS[name]||'', thumb:m.thumb||m.thumb_src||'', video:m.video_src||'', embed:m.embed||''}; };
 const toast=m=>{const t=$('#toast'); t.textContent=m; t.classList.add('on'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('on'),2200);};
@@ -203,7 +205,7 @@ function creditFor(name, dct){
   const t = t0 && (dctCount[dct]||0) < 2 && (dct>=TRACK_FROM || tcs || ted) && (dct>=TRACK_FROM || adFitsBrief(name,t0)) ? t0 : null;
   // Order: ClickUp task, then a saved pick, then the CS- / ED- part of the ad set name (credit_map.json set_credit).
   const sc = SETCRED[name]||[];
-  const pcs = pk ? real(personId(pk.cs)) : null, ped = pk ? real(personId(pk.ed)) : null;
+  const pcs = pk ? real(personId(pk.cs)) : null, ped = pk ? (/^none$/i.test(pk.ed||'') ? 'none' : real(personId(pk.ed))) : null;   // 'none' = no editor, picked on purpose
   const scs = real(personId(sc[0])), sed = real(personId(sc[1]));
   const cs = real(t && tcs) || pcs || scs, ed = real(t && ted) || ped || sed;
   const from = (c,p,x)=> c ? 'ClickUp' : p ? 'pick' : x ? 'ad set' : null;
@@ -236,6 +238,9 @@ function adsFor(p){
     const fresh = firstSeen[a.name]>=early && firstSeen[a.name]>DATA_START;
     const [v,info]=CV[a.concept];
     a.v = v==='Loser' && fresh && a.s < EARLY_SHARE*tot ? 'Too early' : v;
+    a.vauto = a.v;
+    const mv = PS.verdict(PICKS, a.name);   // a verdict set by hand (credit list or this page) wins everywhere, ratings too
+    if(mv){ a.v = mv; a.vman = true; }
     a.vinfo = info;
     a.share = tot ? a.s/tot : 0;
     a.prof = a.r>=bar;
@@ -265,9 +270,11 @@ function renderWinners(){
   $('#acctSpendNote').textContent=`all Meta spend, ${WIN[period].label}${soFar(WIN[period].to)?' (so far)':''}`;
   $('#winSub').textContent=`${WIN[period].label}: ${money(tot)} spent across ${full.length} ads. Showing the top ${list.length} by spend. IDGAF rules: KPI ${bar.toFixed(1)} ROAS, share line 10% of weekly account spend`+
     `. In the top ${list.length}: ${n('Breakthrough')} Breakthrough, ${n('Spend Winner')} Spend Winner, ${n('KPI Winner')} KPI Winner, ${n('Too early')} too early.`;
-  const sel=(a,role,opts,cur)=>`<label class="pk"><span>${role}</span><select data-ad="${esc(a.name)}" data-role="${role}"><option value="">Pick…</option>${(cur&&!opts.includes(cur)?[...opts,cur]:opts).map(o=>`<option${o===cur?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
+  const sel=(a,role,opts,cur)=>{ const all=[...opts, ...(role==='ED'?['none']:[])]; if(cur&&!all.includes(cur)) all.push(cur);
+    return `<label class="pk"><span>${role}</span><select data-ad="${esc(a.name)}" data-role="${role}"><option value="">Pick…</option>${all.map(o=>`<option value="${esc(o)}"${o===cur?' selected':''}>${o==='none'?'No editor':esc(o)}</option>`).join('')}<option value="__other">Other (type a name)…</option></select></label>`; };
+  const vsel=a=>`<select class="pill vsel ${VCLS[a.v]}" data-vad="${esc(a.name)}" title="Set the verdict by hand for everyone">${['',...PS.VERDICTS].map(x=>`<option value="${esc(x)}"${(x===''&&!a.vman)||(a.vman&&x===a.v)?' selected':''}>${x===''?(a.vman?'Back to auto ('+esc(a.vauto)+')':esc(a.vauto)):esc(x)}</option>`).join('')}</select>`;
   $('#wgrid').innerHTML = list.length ? list.map((a,i)=>{
-    const type=`<span class="pill ${VCLS[a.v]}">${a.v}</span>`+(a.v!=='Too early'?`<span class="pill ${a.prof?'prof':'unprof'}">${a.prof?'Profitable':'Unprofitable'}</span>`:'');
+    const type=vsel(a)+(a.vman?'<span class="pill">by hand</span>':'')+(a.v!=='Too early'?`<span class="pill ${a.prof?'prof':'unprof'}">${a.prof?'Profitable':'Unprofitable'}</span>`:'');
     const fixed = a.csFrom==='ClickUp' && a.edFrom==='ClickUp';
     const csPart = a.csFrom==='ClickUp' ? `<span>CS ${esc(a.cs)}</span>` : sel(a,'CS',CS_OPTS,a.cs);
     const edPart = a.edFrom==='ClickUp' ? `<span>ED ${esc(a.ed)}</span>` : sel(a,'ED',ED_OPTS,a.ed);
@@ -298,37 +305,38 @@ $('#wgrid').addEventListener('click',e=>{
 $('#pclose').addEventListener('click',closePlayer);
 player.addEventListener('click',e=>{ if(e.target===player) closePlayer(); });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!player.hidden) closePlayer(); });
-$('#wgrid').addEventListener('change',async e=>{
-  const el=e.target; if(!el.matches('select[data-ad]')) return;
-  const ad=el.dataset.ad, name=keyOf(ad), prev=Object.assign({},PICKS[name]||{});
-  const sc0=SETCRED[ad]||[], cur=Object.assign({cs:real(sc0[0])||undefined, ed:sc0[1]||undefined},pickFor(ad)||{}); if(el.dataset.role==='CS') cur.cs=el.value||undefined; else cur.ed=el.value||undefined;
-  ['cs','ed'].forEach(k=>{ if(!real(cur[k])) delete cur[k]; });
-  PICKS[name]=cur; Object.keys(cache).forEach(k=>delete cache[k]); Object.keys(TEAMC).forEach(k=>delete TEAMC[k]); renderAll();
-  toast(`Saving ${ad}…`);
-  // the webhook only accepts names on the dropdown lists; a name from the ad set name it would refuse stays off the request
-  if(!CS_OPTS.includes(cur.cs)) delete cur.cs; if(!ED_OPTS.includes(cur.ed)) delete cur.ed;
-  try{
-    // up to 5 tries with backoff: two saves at the same moment can collide on GitHub. A refused name is not retried.
-    let ok=false, why='';
-    for(let i=0;i<5&&!ok;i++){
-      if(i) await new Promise(r=>setTimeout(r,1200*2**(i-1)+Math.random()*800));
-      try{
-        const r=await fetch(PICK_HOOK+'?'+new URLSearchParams({ad:name,cs:cur.cs||'',ed:cur.ed||''}),{cache:'no-store'});
-        const j=await r.json().catch(()=>null);
-        if(j&&j.ok===false&&/^bad /.test(j.error||'')){ why=j.error; break; }
-        const got=j&&j.picks?(j.picks[name]||{}):null;
-        ok = !!(r.ok&&j&&j.ok&&(!got||((got.cs||'')===(cur.cs||'')&&(got.ed||'')===(cur.ed||''))));
-        if(ok&&j.picks){ PICKS=j.picks; PICKS[name]=cur; }
-        else why=(j&&j.error)||String(r.status);
-      }catch(e2){ why='no answer'; }
-    }
-    if(!ok) throw new Error(why);
-    Object.keys(cache).forEach(k=>delete cache[k]); Object.keys(TEAMC).forEach(k=>delete TEAMC[k]); renderAll();
-    toast(`Saved for everyone: ${name.replace(/^set:/,"ad set ")} · CS ${cur.cs||'–'} · ED ${cur.ed||'–'}`);
-  }catch(err){
-    PICKS[name]=prev; Object.keys(cache).forEach(k=>delete cache[k]); Object.keys(TEAMC).forEach(k=>delete TEAMC[k]); renderAll();
-    toast(`NOT saved: ${ad}. Try again in a minute.`);
-  }
+const resetCaches=()=>{ Object.keys(cache).forEach(k=>delete cache[k]); Object.keys(TEAMC).forEach(k=>delete TEAMC[k]); };
+let saveQ=Promise.resolve();
+/* Saves through pickstore.js: team names, any typed name, "No editor" and hand-set verdicts all save for everyone. */
+function savePick(kind, key, f, value, what){
+  const prev=PICKS;
+  PICKS=PS.local(PICKS, kind, key, f, value); resetCaches(); renderAll();
+  toast(`Saving ${what}…`);
+  saveQ=saveQ.then(async()=>{
+    const res = kind==='v' ? await PS.setVerdict(prev,key,value) : await PS.setField(prev,key,f,value);
+    if(res.ok){ PICKS = res.picks || PS.local(PICKS,kind,key,f,value); resetCaches(); renderAll();
+      toast(`Saved for everyone: ${what} · ${kind==='v'?(value||'back to auto'):(f==='cs'?'CS ':'ED ')+(value==='none'?'no editor':value||'–')}`); return; }
+    PICKS = res.picks || prev; resetCaches(); renderAll();
+    toast(`NOT saved: ${what}. ${res.error} Try again in a minute.`);
+  });
+}
+$('#wgrid').addEventListener('change',e=>{
+  const el=e.target;
+  if(el.matches('select[data-vad]')){ savePick('v', el.dataset.vad, null, el.value, el.dataset.vad); return; }
+  if(!el.matches('select[data-ad]')) return;
+  const ad=el.dataset.ad, f=el.dataset.role==='CS'?'cs':'ed';
+  if(el.value==='__other'){
+    const inp=Object.assign(document.createElement('input'),{type:'text',placeholder:'Type a name, Enter',className:'other'});
+    inp.dataset.ad=ad; inp.dataset.f=f; el.replaceWith(inp); inp.focus(); return; }
+  savePick('f', keyOf(ad), f, el.value, ad);
+});
+$('#wgrid').addEventListener('keydown',e=>{
+  const el=e.target; if(!el.matches('input.other')) return;
+  if(e.key==='Escape'){ renderAll(); return; }
+  if(e.key!=='Enter') return;
+  const v=el.value.trim(); if(!v){ renderAll(); return; }
+  const known=[...CS_OPTS,...ED_OPTS].find(x=>x.toLowerCase()===v.toLowerCase()||(x==='Daly'&&/^dalydee$/i.test(v)));
+  el.disabled=true; savePick('f', keyOf(el.dataset.ad), el.dataset.f, known||v, el.dataset.ad);
 });
 
 /* ---------- production (ClickUp tasks) ---------- */
@@ -374,8 +382,8 @@ function rawFor(p){
   const v=p.role==='ED'?P.E[p.id]:P.C[p.id];
   // Santi, 2 Dec: winners, breakthroughs and hit rate count over every credited ad in the window (by concept), not only the top N.
   const revAll=every.reduce((t,a)=>t+a.rev,0), cv={};
-  every.forEach(a=>{ if(a.v==='Too early') return; const c=cv[a.concept]||(cv[a.concept]={v:a.v,s:0}); c.s+=a.s; });
-  const tested=Object.values(cv).filter(c=>c.s>=IDG.MIN_TEST), wins=tested.filter(c=>['Breakthrough','Spend Winner','KPI Winner'].includes(c.v));
+  every.forEach(a=>{ const c=cv[a.concept]||(cv[a.concept]={v:a.v,s:0,man:false}); if(a.vman&&!c.man){ c.v=a.v; c.man=true; } if(a.v==='Too early'&&!a.vman) return; c.s+=a.s; });
+  const tested=Object.values(cv).filter(c=>c.v!=='Too early'&&(c.s>=IDG.MIN_TEST||c.man)), wins=tested.filter(c=>['Breakthrough','Spend Winner','KPI Winner'].includes(c.v));
   const nOf=v=>tested.filter(c=>c.v===v).length;
   return {mine, spend, rev, prodN: v?(p.role==='ED'?v.delivered:v.briefs):null,
     nAll: every.length, live: liveOf(p.id,p.role), spendAll, revAll,
