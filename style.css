@@ -246,3 +246,6 @@ td b{font-family:var(--f-display);font-size:17px}
 .toast.on{opacity:1}
 @media (prefers-reduced-motion:reduce){.t-special .bgface .anim,.ov .rays{animation:none}.tiltbox,.shadow{transition:none}.ov .land.show .cardbtn .tiltbox{animation:none}}
 @media (max-width:520px){.seg button{padding:8px 10px;font-size:14px;letter-spacing:.5px}}
+select.vsel{border:0;cursor:pointer;appearance:auto}
+select.vsel option{background:var(--panel2);color:var(--ink);text-transform:none}
+.pk input.other{width:130px;font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
