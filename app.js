@@ -23,7 +23,7 @@ const money = v => v>=1000 ? '$'+(v/1000).toFixed(v>=10000?0:1)+'K' : '$'+Math.r
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const personId = s => { if(!s) return null; const k=String(s).toLowerCase(); const p=PEOPLE.find(x=>x.id.toLowerCase()===k||x.name.toLowerCase()===k); return p?p.id:String(s); };   // ClickUp writes "dalydee" for Daly
 
-let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={}, GUIDE={};
+let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={}, GUIDE={}, CUC={};
 try{
   const bust='?t='+Date.now();
   D = await (await fetch('data.json'+bust)).json();
@@ -33,7 +33,7 @@ try{
   SERVER = PICKS;
   try{ LINKS = await (await fetch('links.json'+bust)).json(); }catch(e){}
   // Ad name -> credit key from the VFO credit list (lumeo-ads-lab-log credit.html). Credit is saved by ad set there.
-  try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; GUIDE=cm.guide_credit||{}; }catch(e){}
+  try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; GUIDE=cm.guide_credit||{}; CUC=cm.clickup_credit||{}; }catch(e){}
   try{ MEDIA = await (await fetch('media.json'+bust)).json(); }catch(e){}
   try{ DAILY = await (await fetch('daily.json'+bust)).json(); if(!DAILY||!DAILY.days) DAILY=null; }catch(e){}
 }catch(e){ $('#title').textContent='Scorecards'; $('#updated').textContent='Could not load data.json yet.'; return; }
@@ -198,21 +198,31 @@ function rowsFor(w){
    A DCT number shared by two or more ClickUp tasks is ambiguous, so it is skipped.
    DCT numbers under TRACK_FROM were reused (old ads 1..765 vs new briefs), so an ad only counts for the task
    when it first spent on or after the brief date minus 3 days (brief date = Started, else the name's W-week Monday, else Created). */
+function seriesOwner(n){ n=String(n||'');
+  if(/^\s*(SAN_|SANTI|S_DCT)/i.test(n)) return 'santi'; if(/^\s*ALEX_/i.test(n)) return 'alex';
+  const m=n.match(/CS-([a-z]+)/i); if(m) return m[1].toLowerCase(); if(/^\s*JKX/i.test(n)) return 'joel';
+  return ''; }
 function creditFor(name, dct){
   if(SETDCT[name]) dct = SETDCT[name];   // the ad set's DCT tag beats a number guessed from the ad name
   const t0 = dct ? tasksByDct[dct] : null;
   const pk = pickFor(name);
   const tcs = t0 ? personId(t0.cs) : null, ted = t0 ? personId(t0.editor) : null;
-  const t = t0 && (dctCount[dct]||0) < 2 && (dct>=TRACK_FROM || tcs || ted) && (dct>=TRACK_FROM || adFitsBrief(name,t0)) ? t0 : null;
+  // Alex_DCT#009, CS-victor [DCT#011], SAN_W38_DCT020 use their owner's own numbering, so they never take another CS's task with that number.
+  const ow = seriesOwner(name), owOk = !t0 || !ow || ow===String(t0.cs||'').toLowerCase();
+  const t = t0 && owOk && (dctCount[dct]||0) < 2 && (dct>=TRACK_FROM || tcs || ted) && (dct>=TRACK_FROM || adFitsBrief(name,t0)) ? t0 : null;
   // Order: ClickUp task, then a saved pick, then the CS- / ED- part of the ad set name (credit_map.json set_credit),
   // then column F of the growth guide sheet (credit_map.json guide_credit; Joel, 4 Dec).
   const sc = SETCRED[name]||[], gg = GUIDE[name]||[];
   const pcs = pk ? real(personId(pk.cs)) : null, ped = pk ? (/^none$/i.test(pk.ed||'') ? 'none' : real(personId(pk.ed))) : null;   // 'none' = no editor, picked on purpose
   const scs = real(personId(sc[0])), sed = real(personId(sc[1]));
   const gcs = real(personId(gg[0])), ged = real(personId(gg[1]));
-  const cs = real(t && tcs) || pcs || scs || gcs, ed = real(t && ted) || ped || sed || ged;
+  // The ClickUp task the credit list matched by the ad's own DCT (credit_map.json clickup_credit, brief date checked), when the
+  // ad set's DCT tag pointed somewhere else (e.g. ad "478" running in ad set [DCT#570SL]).
+  const cc = t ? [] : (CUC[name]||[]), ccs = real(personId(cc[0])), ced = real(personId(cc[1]));
+  const kcs = real(t && tcs) || ccs, ked = real(t && ted) || ced;
+  const cs = kcs || pcs || scs || gcs, ed = ked || ped || sed || ged;
   const from = (c,p,x,g)=> c ? 'ClickUp' : p ? 'pick' : x ? 'ad set' : g ? 'growth guide' : null;
-  return {task:t||null, cs, ed, csFrom: from(real(t && tcs),pcs,scs,gcs), edFrom: from(real(t && ted),ped,sed,ged),
+  return {task:t||null, cs, ed, csFrom: from(kcs,pcs,scs,gcs), edFrom: from(ked,ped,sed,ged),
     src: t ? 'ClickUp' : pk ? 'Saved pick' : (scs||sed) ? 'Ad set name' : (gcs||ged) ? 'Growth guide' : null, unmatched: dct>=TRACK_FROM && !t};
 }
 /* Ads live = ads switched on in Meta right now (effective status ACTIVE), whether or not they spent.
