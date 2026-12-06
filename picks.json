@@ -40,5 +40,6 @@
   "~v~ad 397 v3 - Copy~Spend Winner": {"cs":"Joel"},
   "7 - Copy": {"cs":"Richard"},
   "~ed~7 - Copy~none": {"cs":"Joel"},
-  "set:DCT#366IT(LPs)": {"cs":"Richard"}
+  "set:DCT#366IT(LPs)": {"cs":"Richard"},
+  "~ed~set:DCT#366IT(LPs)~none": {"cs":"Joel"}
 }
