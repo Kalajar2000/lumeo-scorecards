@@ -23,7 +23,7 @@ const money = v => v>=1000 ? '$'+(v/1000).toFixed(v>=10000?0:1)+'K' : '$'+Math.r
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const personId = s => { if(!s) return null; const k=String(s).toLowerCase(); const p=PEOPLE.find(x=>x.id.toLowerCase()===k||x.name.toLowerCase()===k); return p?p.id:String(s); };   // ClickUp writes "dalydee" for Daly
 
-let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={}, GUIDE={};
+let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={}, SETCON={}, GUIDE={};
 try{
   const bust='?t='+Date.now();
   D = await (await fetch('data.json'+bust)).json();
@@ -33,7 +33,7 @@ try{
   SERVER = PICKS;
   try{ LINKS = await (await fetch('links.json'+bust)).json(); }catch(e){}
   // Ad name -> credit key from the VFO credit list (lumeo-ads-lab-log credit.html). Credit is saved by ad set there.
-  try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; GUIDE=cm.guide_credit||{}; }catch(e){}
+  try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; SETCON=cm.set_concept||{}; GUIDE=cm.guide_credit||{}; }catch(e){}
   try{ MEDIA = await (await fetch('media.json'+bust)).json(); }catch(e){}
   try{ DAILY = await (await fetch('daily.json'+bust)).json(); if(!DAILY||!DAILY.days) DAILY=null; }catch(e){}
 }catch(e){ $('#title').textContent='Scorecards'; $('#updated').textContent='Could not load data.json yet.'; return; }
@@ -127,10 +127,11 @@ DAYS.forEach(d=>DAILY.days[d].forEach(r=>seen(DAILY.ads[r[0]],d)));
 /* DCT number from the ad name only. The old rule took any 1-3 digit number anywhere in the name, so "v1", "hook4",
    "BFCM#002" or a trybe hash got credited to ClickUp tasks DCT 1-4 (Santi, 2 Dec). data.json's dct used that same loose rule, so it is ignored. */
 const dctOf = {};
-const parseDct = n => { n=String(n); const m=n.match(/DCT\s*#?\s*(\d{1,4})/i)||n.match(/^\s*V(\d{1,4})_W\d/i)||n.match(/^\s*Lumeo\s+(\d{2,4})\b/i)||n.match(/^\s*(?:batch\s*#?\s*|ad\s+)?(\d{1,4})(?!\d)/i); return m?Number(m[1]):''; };
+const parseDct = n => { n=String(n); const m=n.match(/DCT\s*#?\s*(\d{1,4})/i)||n.match(/^\s*V(\d{1,4})_W\d/i)||n.match(/^\s*V(\d{3,4})(?![\d.])/i)||n.match(/^\s*Lumeo\s+(\d{2,4})\b/i)||n.match(/^\s*(?:batch\s*#?\s*|ad\s+)?(\d{1,4})(?!\d)/i); return m?Number(m[1]):''; };
 /* Concept key: same grouping as build.py concept_key(). */
 function conceptKey(name){
   const n=String(name||'').trim(); let m;
+  if(SETCON[n]) return SETCON[n];   // the ad set carries the ClickUp name (V1300_W50_..., 2nd lander = same name ending in SL): credit_map.json set_concept
   if(/^(.*?)_Lumeo®.*trybe/.test(n)||n.includes('trybe=')) return 'Creator: '+n.split(/_Lumeo/)[0].trim();
   const pad=v=>String(+v).padStart(3,'0');
   if((m=n.match(/^SAN_W\d+_DCT(\d+)/))) return 'SAN-'+pad(m[1]);
@@ -141,6 +142,9 @@ function conceptKey(name){
   if((m=n.match(/^TEMPLATE#\s*(\((\d+)\))?/i))) return 'TEMPLATE#'+(m[2]?' ('+m[2]+')':'');
   if((m=n.match(/^JKX\s*(\d+)/i))) return 'JKX-'+(+m[1]);
   if(/^SANTI?V?\d/i.test(n)) return 'SANTI';
+  // ClickUp task names used as ad names (Santi, 6 Dec): V1300_W50_..., V1300 - SL. Same rule as lumeo-ads-lab-log build.py concept_key.
+  if((m=n.match(/^V(\d{1,4})_W\d/)||n.match(/^V(\d{3,4})(?![\d.])/))) return '#'+(+m[1]);
+  if((m=n.match(/^S(\d{1,4})_W\d/))) return 'VS-'+pad(m[1]);
   if((m=n.match(/DCT\s*#?\s*(\d{1,4})/i))) return '#'+(+m[1]);
   if((m=n.match(/^(?:ad|lumeos?#?|batch#?)\s*(\d{1,4})/i))) return '#'+(+m[1]);
   if((m=n.match(/^(\d{1,4})(?!\d)/))) return '#'+(+m[1]);
