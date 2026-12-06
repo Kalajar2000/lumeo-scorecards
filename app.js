@@ -23,7 +23,7 @@ const money = v => v>=1000 ? '$'+(v/1000).toFixed(v>=10000?0:1)+'K' : '$'+Math.r
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const personId = s => { if(!s) return null; const k=String(s).toLowerCase(); const p=PEOPLE.find(x=>x.id.toLowerCase()===k||x.name.toLowerCase()===k); return p?p.id:String(s); };   // ClickUp writes "dalydee" for Daly
 
-let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={}, GUIDE={};
+let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={}, SETCON={}, GUIDE={};
 try{
   const bust='?t='+Date.now();
   D = await (await fetch('data.json'+bust)).json();
@@ -33,7 +33,7 @@ try{
   SERVER = PICKS;
   try{ LINKS = await (await fetch('links.json'+bust)).json(); }catch(e){}
   // Ad name -> credit key from the VFO credit list (lumeo-ads-lab-log credit.html). Credit is saved by ad set there.
-  try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; GUIDE=cm.guide_credit||{}; }catch(e){}
+  try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; SETCON=cm.set_concept||{}; GUIDE=cm.guide_credit||{}; }catch(e){}
   try{ MEDIA = await (await fetch('media.json'+bust)).json(); }catch(e){}
   try{ DAILY = await (await fetch('daily.json'+bust)).json(); if(!DAILY||!DAILY.days) DAILY=null; }catch(e){}
 }catch(e){ $('#title').textContent='Scorecards'; $('#updated').textContent='Could not load data.json yet.'; return; }
@@ -131,6 +131,7 @@ const parseDct = n => { n=String(n); const m=n.match(/DCT\s*#?\s*(\d{1,4})/i)||n
 /* Concept key: same grouping as build.py concept_key(). */
 function conceptKey(name){
   const n=String(name||'').trim(); let m;
+  if(SETCON[n]) return SETCON[n];   // the ad set carries the ClickUp name (V1300_W50_..., 2nd lander = same name ending in SL): credit_map.json set_concept
   if(/^(.*?)_Lumeo®.*trybe/.test(n)||n.includes('trybe=')) return 'Creator: '+n.split(/_Lumeo/)[0].trim();
   const pad=v=>String(+v).padStart(3,'0');
   if((m=n.match(/^SAN_W\d+_DCT(\d+)/))) return 'SAN-'+pad(m[1]);
