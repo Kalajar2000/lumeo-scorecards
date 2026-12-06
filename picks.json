@@ -23,7 +23,7 @@
   "~v~ad 332 v1~Breakthrough": {"cs":"Joel"},
   "SANTIV3": {"ed":"Hamid","cs":"Richard"},
   "422HOOKITV1": {"cs":"Joel","ed":"techkidd"},
-  "ConnorMatter_Lumeo®Men'sFlavorGummies_20260923trybe=510416fe": {"cs":"Joel","ed":"techkidd"},
+  "ConnorMatter_Lumeo®Men'sFlavorGummies_20260923trybe=510416fe": {"ed":"techkidd"},
   "422HOOKITV1 - Copy": {"cs":"Joel","ed":"techkidd"},
   "set:DCT#330": {"cs":"Richard","ed":"Daly"},
   "set:DCT#329": {"cs":"Joel","ed":"techkidd"},
@@ -34,5 +34,6 @@
   "135 - Copy": {"cs":"Richard"},
   "~ed~135 - Copy~none": {"cs":"Joel"},
   "~v~DCT 330 V1~Breakthrough": {"cs":"Joel"},
-  "~v~DCT#329-V1~Breakthrough": {"cs":"Joel"}
+  "~v~DCT#329-V1~Breakthrough": {"cs":"Joel"},
+  "~cs~ConnorMatter_Lumeo®Men'sFlavorGummies_20260923trybe=510416fe~connor": {"cs":"Joel"}
 }
