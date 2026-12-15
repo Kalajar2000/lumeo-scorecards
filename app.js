@@ -23,7 +23,7 @@ const money = v => v>=1000 ? '$'+(v/1000).toFixed(v>=10000?0:1)+'K' : '$'+Math.r
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const personId = s => { if(!s) return null; const k=String(s).toLowerCase(); const p=PEOPLE.find(x=>x.id.toLowerCase()===k||x.name.toLowerCase()===k); return p?p.id:String(s); };   // ClickUp writes "dalydee" for Daly
 
-let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={}, SETCON={}, GUIDE={};
+let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={}, SETCON={}, GUIDE={}, STATIC=new Set();
 try{
   const bust='?t='+Date.now();
   D = await (await fetch('data.json'+bust)).json();
@@ -33,7 +33,7 @@ try{
   SERVER = PICKS;
   try{ LINKS = await (await fetch('links.json'+bust)).json(); }catch(e){}
   // Ad name -> credit key from the VFO credit list (lumeo-ads-lab-log credit.html). Credit is saved by ad set there.
-  try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; SETCON=cm.set_concept||{}; GUIDE=cm.guide_credit||{}; }catch(e){}
+  try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; SETCON=cm.set_concept||{}; GUIDE=cm.guide_credit||{}; STATIC=new Set(cm.static||[]); }catch(e){}
   try{ MEDIA = await (await fetch('media.json'+bust)).json(); }catch(e){}
   try{ DAILY = await (await fetch('daily.json'+bust)).json(); if(!DAILY||!DAILY.days) DAILY=null; }catch(e){}
 }catch(e){ $('#title').textContent='Scorecards'; $('#updated').textContent='Could not load data.json yet.'; return; }
@@ -214,9 +214,13 @@ function creditFor(name, dct){
   const pcs = pk ? real(personId(pk.cs)) : null, ped = pk ? (/^none$/i.test(pk.ed||'') ? 'none' : real(personId(pk.ed))) : null;   // 'none' = no editor, picked on purpose
   const scs = real(personId(sc[0])), sed = real(personId(sc[1]));
   const gcs = real(personId(gg[0])), ged = real(personId(gg[1]));
-  const cs = real(t && tcs) || pcs || scs || gcs, ed = real(t && ted) || ped || sed || ged;
+  const cs = real(t && tcs) || pcs || scs || gcs; let ed = real(t && ted) || ped || sed || ged;
   const from = (c,p,x,g)=> c ? 'ClickUp' : p ? 'pick' : x ? 'ad set' : g ? 'growth guide' : null;
-  return {task:t||null, cs, ed, csFrom: from(real(t && tcs),pcs,scs,gcs), edFrom: from(real(t && ted),ped,sed,ged),
+  let edFrom = from(real(t && ted),ped,sed,ged);
+  // Statics (Santi, 15 Dec): the CS who briefed it also made it, so the CS takes the editor credit when nobody else is named.
+  // Which ads are statics comes from the credit list build (credit_map.json `static`).
+  if(STATIC.has(name) && cs && (!ed || ed==='none')){ ed = cs; edFrom = 'static (CS made it)'; }
+  return {task:t||null, cs, ed, csFrom: from(real(t && tcs),pcs,scs,gcs), edFrom,
     src: t ? 'ClickUp' : pk ? 'Saved pick' : (scs||sed) ? 'Ad set name' : (gcs||ged) ? 'Growth guide' : null, unmatched: dct>=TRACK_FROM && !t};
 }
 /* Ads live = ads switched on in Meta right now (effective status ACTIVE), whether or not they spent.
