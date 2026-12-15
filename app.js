@@ -220,7 +220,7 @@ function creditFor(name, dct){
   let edFrom = from(real(t && ted),ped,sed,ged);
   // Statics (Santi, 15 Dec): the CS who briefed it also made it, so the CS takes the editor credit when nobody else is named.
   // Which ads are statics comes from the credit list build (credit_map.json `static`).
-  if(STATIC.has(name) && cs && (!ed || ed==='none')){ ed = cs; edFrom = 'static (CS made it)'; }
+  if(STATIC.has(name) && cs){ ed = cs; edFrom = 'static (CS made it)'; }   // always: the CS who briefed a static made it (Santi, 15 Dec)
   return {task:t||null, cs, ed, csFrom: from(real(t && tcs),pcs,scs,gcs), edFrom,
     src: t ? 'ClickUp' : pk ? 'Saved pick' : (scs||sed) ? 'Ad set name' : (gcs||ged) ? 'Growth guide' : null, unmatched: dct>=TRACK_FROM && !t};
 }
