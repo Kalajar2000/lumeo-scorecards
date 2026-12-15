@@ -229,7 +229,8 @@ function creditFor(name, dct){
   const from = (c,p,x,g)=> c ? 'ClickUp' : p ? 'pick' : x ? 'ad set' : g ? 'growth guide' : null;
   let edFrom = from(ked,ped,sed,ged);
   // Statics (Santi, 15 Dec): the CS who briefed a static also made it, always. Statics come from credit_map.json `static`.
-  if(STATIC.has(name) && cs){ ed = cs; edFrom = 'static (CS made it)'; }
+  const isStatic = STATIC.has(name) || (t && /^S\d{1,4}_W\d|_F-(static|image|carousel|meme|comic|\d+-panel)/i.test(t.name||''));
+  if(isStatic && cs){ ed = cs; edFrom = 'static (CS made it)'; }
   return {task:t||null, cs, ed, csFrom: from(kcs,pcs,scs,gcs), edFrom,
     src: t ? 'ClickUp' : pk ? 'Saved pick' : (scs||sed) ? 'Ad set name' : (gcs||ged) ? 'Growth guide' : null, unmatched: dct>=TRACK_FROM && !t};
 }
@@ -296,9 +297,9 @@ function renderWinners(){
   const vsel=a=>`<select class="pill vsel ${VCLS[a.v]}" data-vad="${esc(a.name)}" title="Set the verdict by hand for everyone">${['',...PS.VERDICTS].map(x=>`<option value="${esc(x)}"${(x===''&&!a.vman)||(a.vman&&x===a.v)?' selected':''}>${x===''?(a.vman?'Back to auto ('+esc(a.vauto)+')':esc(a.vauto)):esc(x)}</option>`).join('')}</select>`;
   $('#wgrid').innerHTML = list.length ? list.map((a,i)=>{
     const type=vsel(a)+(a.vman?'<span class="pill">by hand</span>':'')+(a.v!=='Too early'?`<span class="pill ${a.prof?'prof':'unprof'}">${a.prof?'Profitable':'Unprofitable'}</span>`:'');
-    const fixed = a.csFrom==='ClickUp' && a.edFrom==='ClickUp';
+    const edFixed = a.edFrom==='ClickUp' || /^static/.test(a.edFrom||''), fixed = a.csFrom==='ClickUp' && edFixed;
     const csPart = a.csFrom==='ClickUp' ? `<span>CS ${esc(a.cs)}</span>` : sel(a,'CS',CS_OPTS,a.cs);
-    const edPart = a.edFrom==='ClickUp' ? `<span>ED ${esc(a.ed)}</span>` : sel(a,'ED',ED_OPTS,a.ed);
+    const edPart = edFixed ? `<span title="${a.edFrom==='ClickUp'?'From ClickUp':'Static: the CS who briefed it made it'}">ED ${esc(a.ed)}</span>` : sel(a,'ED',ED_OPTS,a.ed);
     const who = `<div class="owner picker">${csPart}${edPart}</div>`+
       (a.task ? `<div class="who">From ClickUp: <a href="${esc(a.task.url)}" target="_blank" rel="noopener">${esc(a.task.name)}</a>${fixed?'':'. Pick whoever ClickUp is missing.'}</div>`
       : `<div class="who">${a.unmatched?`DCT ${a.dct} has no ClickUp task. `:a.dct?`No ClickUp task for DCT # ${a.dct}. `:'No DCT number in the ad name. '}${a.cs&&a.ed?'Credit saved for everyone.':'Pick who made it. It saves for everyone.'}</div>`);
