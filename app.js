@@ -9,7 +9,7 @@ const PEOPLE = [
   {id:'Hamid',name:'hamid',ini:'HA',role:'ED',roleName:'Editor',img:'avatars/hamid.webp'},
   {id:'Daly',name:'dalydee',ini:'DA',role:'ED',roleName:'Editor',img:'avatars/daly.webp'},
   {id:'techkidd',name:'techkidd',ini:'TK',role:'ED',roleName:'Editor',img:'avatars/techkidd.webp'},
-  {id:'Eren',name:'eren',ini:'ER',role:'ED',roleName:'Editor',img:'avatars/eren.webp'},
+  // Eren left Lumeo (Santi, 4 Dec); off the scorecard since 15 Dec
   {id:'Joe',name:'joe',ini:'JE',role:'ED',roleName:'Editor (agency)',onlyIfAds:true,img:''},
   {id:'Victor',name:'victor',ini:'VI',role:'CS',roleName:'Creative strategist',img:'avatars/victor.webp'},
   {id:'Joel',name:'joel',ini:'JO',role:'CS',roleName:'Creative strategist',img:''},
@@ -207,7 +207,8 @@ function creditFor(name, dct){
   const t0 = dct ? tasksByDct[dct] : null;
   const pk = pickFor(name);
   const tcs = t0 ? personId(t0.cs) : null, ted = t0 ? personId(t0.editor) : null;
-  const t = t0 && (dctCount[dct]||0) < 2 && (dct>=TRACK_FROM || tcs || ted) && (dct>=TRACK_FROM || adFitsBrief(name,t0)) ? t0 : null;
+  const alexOwn = /^\s*Alex_/i.test(name) && tcs!=='Alex';   // Alex's own numbers (Alex_DCT#017) collide with old tasks
+  const t = !alexOwn && t0 && (dctCount[dct]||0) < 2 && (dct>=TRACK_FROM || tcs || ted) && (dct>=TRACK_FROM || adFitsBrief(name,t0)) ? t0 : null;
   // Order: ClickUp task, then a saved pick, then the CS- / ED- part of the ad set name (credit_map.json set_credit),
   // then column F of the growth guide sheet (credit_map.json guide_credit; Joel, 4 Dec).
   const sc = SETCRED[name]||[], gg = GUIDE[name]||[];
@@ -393,9 +394,11 @@ function rawFor(p){
   const every=attributedAll(p.id,p.role), spendAll=every.reduce((t,a)=>t+a.s,0);
   const v=p.role==='ED'?P.E[p.id]:P.C[p.id];
   // Santi, 2 Dec: winners, breakthroughs and hit rate count over every credited ad in the window (by concept), not only the top N.
+  // 15 Dec: a verdict set by hand counts in a window only when the concept spent $100+ in it (an old breakthrough that spent $1
+  // this week is not this week's win).
   const revAll=every.reduce((t,a)=>t+a.rev,0), cv={};
   every.forEach(a=>{ const c=cv[a.concept]||(cv[a.concept]={v:a.v,s:0,man:false}); if(a.vman&&!c.man){ c.v=a.v; c.man=true; } if(a.v==='Too early'&&!a.vman) return; c.s+=a.s; });
-  const tested=Object.values(cv).filter(c=>c.v!=='Too early'&&(c.s>=IDG.MIN_TEST||c.man)), wins=tested.filter(c=>['Breakthrough','Spend Winner','KPI Winner'].includes(c.v));
+  const tested=Object.values(cv).filter(c=>c.v!=='Too early'&&c.s>=IDG.MIN_TEST), wins=tested.filter(c=>['Breakthrough','Spend Winner','KPI Winner'].includes(c.v));
   const nOf=v=>tested.filter(c=>c.v===v).length;
   return {mine, spend, rev, prodN: v?(p.role==='ED'?v.delivered:v.briefs):null,
     nAll: every.length, live: liveOf(p.id,p.role), spendAll, revAll,
