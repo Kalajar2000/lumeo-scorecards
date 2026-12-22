@@ -23,7 +23,7 @@ const money = v => v>=1000 ? '$'+(v/1000).toFixed(v>=10000?0:1)+'K' : '$'+Math.r
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const personId = s => { if(!s) return null; const k=String(s).toLowerCase(); const p=PEOPLE.find(x=>x.id.toLowerCase()===k||x.name.toLowerCase()===k); return p?p.id:String(s); };   // ClickUp writes "dalydee" for Daly
 
-let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={}, SETCON={}, GUIDE={}, STATIC=new Set(), CUC={};
+let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={}, SETCON={}, GUIDE={}, STATIC=new Set(), CUC={}, COPY={};
 try{
   const bust='?t='+Date.now();
   D = await (await fetch('data.json'+bust)).json();
@@ -33,7 +33,7 @@ try{
   SERVER = PICKS;
   try{ LINKS = await (await fetch('links.json'+bust)).json(); }catch(e){}
   // Ad name -> credit key from the VFO credit list (lumeo-ads-lab-log credit.html). Credit is saved by ad set there.
-  try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; SETCON=cm.set_concept||{}; GUIDE=cm.guide_credit||{}; STATIC=new Set(cm.static||[]); CUC=cm.clickup_credit||{}; }catch(e){}
+  try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; SETCON=cm.set_concept||{}; GUIDE=cm.guide_credit||{}; STATIC=new Set(cm.static||[]); CUC=cm.clickup_credit||{}; COPY=cm.copy_credit||{}; }catch(e){}
   try{ MEDIA = await (await fetch('media.json'+bust)).json(); }catch(e){}
   try{ DAILY = await (await fetch('daily.json'+bust)).json(); if(!DAILY||!DAILY.days) DAILY=null; }catch(e){}
 }catch(e){ $('#title').textContent='Scorecards'; $('#updated').textContent='Could not load data.json yet.'; return; }
@@ -206,7 +206,10 @@ function seriesOwner(n){ n=String(n||'');
   if(/^\s*(SAN_|SANTI|S_DCT)/i.test(n)) return 'santi'; if(/^\s*ALEX_/i.test(n)) return 'alex';
   const m=n.match(/CS-([a-z]+)/i); if(m) return m[1].toLowerCase(); if(/^\s*JKX/i.test(n)) return 'joel';
   return ''; }
+const isCreator = n => /_Lumeo®.*trybe|trybe=/.test(String(n||''));
 function creditFor(name, dct){
+  // Creator ads (Santi, 22 Dec): nobody on the team gets them. They show as "Creator ad" and count as done.
+  if(isCreator(name)) return {task:null, cs:null, ed:null, creator:true, csFrom:null, edFrom:null, src:'Creator ad', unmatched:false};
   if(SETDCT[name]) dct = SETDCT[name];   // the ad set's DCT tag beats a number guessed from the ad name
   const t0 = dct ? tasksByDct[dct] : null;
   const pk = pickFor(name);
@@ -226,8 +229,10 @@ function creditFor(name, dct){
   const cc = t ? [] : (CUC[name]||[]), ccs = real(personId(cc[0])), ced = real(personId(cc[1]));
   const kcs = real(t && tcs) || ccs, ked = real(t && ted) || ced;
   const cs = kcs || pcs || scs || gcs; let ed = ked || ped || sed || ged;
+  const cped = ed ? null : real(personId(COPY[name]));   // editor picked by hand on another ad set of the same brief (credit_map.json copy_credit)
+  ed = ed || cped;
   const from = (c,p,x,g)=> c ? 'ClickUp' : p ? 'pick' : x ? 'ad set' : g ? 'growth guide' : null;
-  let edFrom = from(ked,ped,sed,ged);
+  let edFrom = from(ked,ped,sed,ged) || (cped ? 'same brief' : null);
   // Statics (Santi, 15 Dec): the CS who briefed a static also made it, always. Statics come from credit_map.json `static`.
   const isStatic = STATIC.has(name) || (t && /^S\d{1,4}_W\d|_F-(static|image|carousel|meme|comic|\d+-panel)/i.test(t.name||''));
   if(isStatic && cs){ ed = cs; edFrom = 'static (CS made it)'; }
@@ -276,11 +281,12 @@ const W = () => adsFor(period);
 const VCLS = {'Breakthrough':'bt','Spend Winner':'spend','KPI Winner':'kpi','Loser':'lose','Too early':'early'};
 const isFlag = a => ['Breakthrough','Spend Winner','KPI Winner'].includes(a.v);
 const attributedAd = a => !!(a.cs||a.ed);
+const fullCredit = a => a.creator || !!(a.cs&&a.ed);
 
 
 function renderWinners(){
   const {list,full,tot,bar}=W(), N=TOP_N[K()]||9;
-  const done=list.filter(a=>a.cs&&a.ed).length;
+  const done=list.filter(fullCredit).length;
   $('#pickCount').textContent=`${done} of ${list.length} ads fully credited`;
   $('#pickBar').style.width=list.length?(100*done/list.length)+'%':'0';
   $('#flowPicks').textContent=`${done} of ${list.length} top ads credited`;
@@ -300,14 +306,14 @@ function renderWinners(){
     const edFixed = a.edFrom==='ClickUp' || /^static/.test(a.edFrom||''), fixed = a.csFrom==='ClickUp' && edFixed;
     const csPart = a.csFrom==='ClickUp' ? `<span>CS ${esc(a.cs)}</span>` : sel(a,'CS',CS_OPTS,a.cs);
     const edPart = edFixed ? `<span title="${a.edFrom==='ClickUp'?'From ClickUp':'Static: the CS who briefed it made it'}">ED ${esc(a.ed)}</span>` : sel(a,'ED',ED_OPTS,a.ed);
-    const who = `<div class="owner picker">${csPart}${edPart}</div>`+
+    const who = a.creator ? `<div class="owner picker"><span>Creator ad</span></div><div class="who">Made by a creator, so nobody on the team is credited.</div>` : `<div class="owner picker">${csPart}${edPart}</div>`+
       (a.task ? `<div class="who">From ClickUp: <a href="${esc(a.task.url)}" target="_blank" rel="noopener">${esc(a.task.name)}</a>${fixed?'':'. Pick whoever ClickUp is missing.'}</div>`
       : `<div class="who">${a.unmatched?`DCT ${a.dct} has no ClickUp task. `:a.dct?`No ClickUp task for DCT # ${a.dct}. `:'No DCT number in the ad name. '}${a.cs&&a.ed?'Credit saved for everyone.':'Pick who made it. It saves for everyone.'}</div>`);
     const h=a.h>1?`<span>${a.h.toFixed(0)}%<em>hook</em></span>`:'';
     const md=mediaFor(a.name), href=md.preview;
     const playable=md.video||md.embed||md.thumb;
     const th=`<${playable?`button type="button" data-play="${esc(a.name)}" title="${md.video||md.embed?'Play the ad':'View the ad'}"`:href?`a href="${esc(href)}" target="_blank" rel="noopener" title="Open the ad preview"`:'div'} class="th${md.thumb?'':' blank'}"${md.thumb?` style="background-image:url('${esc(md.thumb)}')"`:''}>${md.thumb?'':`<b>${a.dct?'DCT '+a.dct:esc(a.name.slice(0,12))}</b>`}${a.video||md.video||md.embed?'<i class="play">▶</i>':''}<span>#${i+1}</span></${playable?'button':href?'a':'div'}>`;
-    return `<div class="ad ${a.cs&&a.ed?'ok':''}">${th}<div class="body">
+    return `<div class="ad ${fullCredit(a)?'ok':''}">${th}<div class="body">
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${type}<span class="pill">${a.video?'Video':'Static'}</span></div>
       <div class="nm">${href?`<a href="${esc(href)}" target="_blank" rel="noopener">${esc(a.name)}</a>`:esc(a.name)}</div>
       <div class="mx"><span>${a.r.toFixed(2)}<em>ROAS</em></span><span>${money(a.s)}<em>spend</em></span><span>${a.p}<em>purch</em></span>${h}</div>
