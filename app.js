@@ -31,6 +31,10 @@ try{
   try{ const r=await fetch('https://api.github.com/repos/Kalajar2000/lumeo-scorecards/contents/picks.json?ref=main',{headers:{Accept:'application/vnd.github.raw+json'},cache:'no-store'}); if(!r.ok) throw 0; PICKS=await r.json(); }
   catch(e){ try{ PICKS = await (await fetch('picks.json'+bust)).json(); }catch(e2){} }
   SERVER = PICKS;
+  // All ClickUp tasks, refreshed when a task changes stage (lumeo-ads-lab-log tools/ads/clickup_tasks.py). Make's list in data.json
+  // stops at 300 tasks and has no Final / Launched dates since 10 Dec; it is the fallback if this file is missing or over 2 days behind.
+  try{ const cu=await (await fetch('/lumeo-ads-lab-log/clickup.json'+bust)).json();
+    if((cu.tasks||[]).length && new Date(cu.checked+'T00:00:00Z').getTime() > new Date(D.generated_at||0).getTime()-3*864e5) D.tasks=cu.tasks; }catch(e){}
   try{ LINKS = await (await fetch('links.json'+bust)).json(); }catch(e){}
   // Ad name -> credit key from the VFO credit list (lumeo-ads-lab-log credit.html). Credit is saved by ad set there.
   try{ const cm=await (await fetch('/lumeo-ads-lab-log/credit_map.json'+bust)).json(); CMAP=cm.map||{}; SETCRED=cm.set_credit||{}; SETDCT=cm.set_dct||{}; SETCON=cm.set_concept||{}; GUIDE=cm.guide_credit||{}; STATIC=new Set(cm.static||[]); CUC=cm.clickup_credit||{}; COPY=cm.copy_credit||{}; }catch(e){}
@@ -389,7 +393,7 @@ function prod(){
 }
 function renderProd(){
   const {E,C}=prod();
-  $('#prodNote').textContent=`From the Creative Forge list in ClickUp (${(D.tasks||[]).length} tasks). Delivered = Final date in the window. Shipped = Launched date in the window.`;
+  $('#prodNote').textContent=`From the Creative Forge list in ClickUp (${(D.tasks||[]).length} tasks). Delivered = Final date in the window. Shipped = Launched date in the window. If ClickUp has no date, it is the day the task reached that stage.`;
   $('#edT').innerHTML='<tr><th>Editor</th><th class="n">Delivered</th><th class="n">Days to final</th><th class="n">Open</th></tr>'+
     PEOPLE.filter(p=>p.role==='ED').map(p=>{const v=E[p.id]||{};return `<tr><td>${p.id}</td><td class="n"><b>${v.delivered||0}</b></td><td class="n">${v.fin!=null?v.fin.toFixed(1):'–'}</td><td class="n">${v.open||0}</td></tr>`}).join('');
   $('#csT').innerHTML='<tr><th>Strategist</th><th class="n">Briefs</th><th class="n">Shipped</th><th class="n">Open</th></tr>'+
@@ -461,7 +465,7 @@ function statsFor(p){
     S.push(['REV', v.rev!=null?clamp(Math.round(95-6*v.rev),40,95):null, v.rev!=null?'average days from first draft to Final (revision time)':'no first draft dates yet','back', v.rev!=null?v.rev.toFixed(1)+'d':null]);
     S.push(['OPEN', null, 'tasks without a Final date','back', String(v.open||0)]);
   } else { const v=P.C[p.id]||{};
-    S.push(['SHIP', v.briefs?clamp(Math.round(40+0.55*(100*v.shipped/v.briefs)),35,99):null, v.briefs?`${v.shipped} of ${v.briefs} briefs launched in the window`:'no briefs in the window','back', v.briefs?`${v.shipped}/${v.briefs}`:null]);
+    S.push(['SHIP', v.briefs?clamp(Math.round(40+0.55*(100*v.shipped/v.briefs)),35,99):null, v.briefs?`${v.shipped} launched against ${v.briefs} briefed in the window`:'no briefs in the window','back', v.briefs?`${v.shipped}/${v.briefs}`:null]);
     S.push(['DAYS', v.ttl!=null?clamp(Math.round(99-3*v.ttl),40,95):null, v.ttl!=null?'average days from brief to launch':'no launches yet','back', v.ttl!=null?v.ttl.toFixed(1)+'d':null]);
     S.push(['OPEN', null, 'briefs not launched yet','back', String(v.open||0)]);
   }

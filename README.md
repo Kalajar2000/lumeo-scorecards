@@ -3,6 +3,7 @@
 Daily creative scorecards for the Lumeo team, served by GitHub Pages. The all-time ads source of truth lives on its own site.
 
 - `data.json` is rewritten every Monday by the Make scenario "Lumeo: Weekly Meta pull + ClickUp sync v2". Don't edit it by hand.
+- ClickUp tasks come from `/lumeo-ads-lab-log/clickup.json` (every Creative Forge task, updated when a task changes stage; empty Final / Launched dates are filled with the day the task reached that stage). The `tasks` in `data.json` stop at 300 and are only the fallback.
 - `picks.json` holds CS / editor credit for ads ClickUp doesn't credit. Key = `set:<ad set name>` (the VFO credit list, https://kalajar2000.github.io/lumeo-ads-lab-log/credit.html, credits by ad set) or the exact Meta ad name. The page maps each ad to its key with `/lumeo-ads-lab-log/credit_map.json`, rebuilt daily; a pick on the key wins over an older pick by ad name. The dropdowns on the page write it through the Make webhook "Lumeo: Scorecard save CS/Editor pick".
 - `media.json` holds the preview link (and thumbnail, once a Meta token is set) per ad name. Rebuilt daily at 6:00 by the Make scenario "Lumeo: Scorecard ad previews".
 - `daily.json` holds Meta spend, revenue, purchases, impressions, 3s views and thruplays per ad per day, from Sep 28 2026. Every morning the Make scenario "Lumeo: Scorecard daily data (Meta per ad per day)" re-pulls the last 3 days and today so far (Meta keeps adjusting recent days) and keeps the rest. Run it on demand with `since` / `until` to re-pull any dates.
