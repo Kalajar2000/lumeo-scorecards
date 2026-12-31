@@ -17,6 +17,17 @@ Joel's ask (30 Nov): ads live and $ spent lead every card, ClickUp briefs move t
 - Ads live = ads switched on in Meta right now (effective status ACTIVE), spending or not (Santi, 1 Dec). It is a current count, the same in every window. It reads `active` in `media.json` (how many ACTIVE VFO ads carry that name), written every morning by the Make previews scenario. Until that field exists the page falls back to ads that spent on the last full day and says so under the number.
 - Every card (CS and editors) has LIVE (their credited ads live now) and SPENT (Meta spend on all their credited ads in the window, plus % of account spend) on the front. BRF briefs (CS) and DLV delivered (editors) from ClickUp are on the back. Credit = ClickUp task by DCT, else picks.json.
 
+## Rating
+
+Santi, 31 Dec. Weighted average of four stats: profitable spend x4, ROAS x4, total spend x2, ads live x1 (`WT` in `app.js`).
+
+- Profitable spend = each concept's credited spend ($100+ in the window) x how profitable it was: all of it at 1.1+ ROAS, scaling down in a straight line to nothing at 0.8.
+- Both spend stats are per day since the person's first credited ad (or the window start, if later), over at least 7 days or the whole window if shorter.
+- ROAS is scored against the account's ROAS in the window (account level = 72). Under $1K of credited spend it scores 60.
+- Spend and ads live score 60 to 95 against the best person on the whole team.
+- Breakthroughs, spend winners, KPI winners and hit rate stay on the cards but add no points.
+- It uses Meta ROAS, not NC-ROAS.
+
 ## Verdicts (IDGAF)
 
 Joel's IDGAF doc is the rule, and the scorecard, the Monday ClickUp sync (Make 7107864) and the ads site (lumeo-ads-lab-log `tools/ads/build.py` `verdict()`) all use the same code path. An ad takes its concept's verdict (concept = DCT number or creator). Pool = all Meta spend in the account, by Monday week.

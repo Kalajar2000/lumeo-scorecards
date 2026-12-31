@@ -408,8 +408,18 @@ const attributedAll = (id,role) => W().full.filter(a=>(role==='CS'?a.cs:a.ed)===
 const wavg=(l,f,w)=>{let s=0,t=0;l.forEach(a=>{const v=f(a),x=w(a);if(v!=null){s+=v*x;t+=x;}});return t?s/t:null;};
 /* Card stats show real numbers. Each Meta stat also gets a 60-95 score against the best person on the whole team in this
    window (best = 95, zero = 60; briefs and deliveries count against a best of at least 3), so ratings stay fair while most ads are still uncredited. A stat nobody in the role has
-   scored yet (say, no breakthroughs this week) is shown but left out of the rating. ROAS is scored against the account's
-   ROAS in the window (account level = 72). S entries: [label, score, description, side, shown value]. */
+   scored yet has no score and is left out of the rating. ROAS is scored against the account's ROAS in the window (account
+   level = 72) from $1K of credited spend. Which stats count, and how much, is WT below. S entries: [label, score, description, side, shown value]. */
+const PROF_FLOOR=0.8, ROAS_MIN_SPEND=1000;
+const profShare = roas => clamp((roas-PROF_FLOOR)/(KPI_ROAS-PROF_FLOOR),0,1);   // 1.1+ = all of it, 0.95 = half, 0.8 or less = none (Santi, 31 Dec)
+/* Days this person has been running ads inside the window: from their first credited ad (or the window start, if later) to the
+   last day with numbers. At least 7 days (or the whole window, if shorter), so one big first day can't top the team. */
+function activeDays(p){
+  const w=WIN[period], end=[w.to,END].filter(Boolean).sort()[0], span=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5)+1;
+  const first=adsFor('life').full.filter(a=>a.s>0&&(p.role==='CS'?a.cs:a.ed)===p.id).map(a=>firstSeen[a.name]).filter(Boolean).sort()[0];
+  const all=Math.max(1,span(w.from,end));
+  return first&&first>w.from ? Math.min(all,Math.max(7,span(first,end))) : all;
+}
 function rawFor(p){
   const mine=attributed(p.id,p.role), {tot}=W(), P=prod();
   const spend=mine.reduce((t,a)=>t+a.s,0), rev=mine.reduce((t,a)=>t+a.rev,0);
@@ -421,9 +431,12 @@ function rawFor(p){
   const revAll=every.reduce((t,a)=>t+a.rev,0), cv={};
   every.forEach(a=>{ const c=cv[a.concept]||(cv[a.concept]={v:a.v,s:0,man:false}); if(a.vman&&!c.man){ c.v=a.v; c.man=true; } if(a.v==='Too early'&&!a.vman) return; c.s+=a.s; });
   const tested=Object.values(cv).filter(c=>c.v!=='Too early'&&c.s>=IDG.MIN_TEST), wins=tested.filter(c=>['Breakthrough','Spend Winner','KPI Winner'].includes(c.v));
+  // Profitable spend: each concept's spend (their credited ads, $100+ in the window) times profShare of its ROAS.
+  const pc={}; every.forEach(a=>{ const c=pc[a.concept]||(pc[a.concept]={s:0,r:0}); c.s+=a.s; c.r+=a.rev; });
+  const prof=Object.values(pc).filter(c=>c.s>=IDG.MIN_TEST).reduce((t,c)=>t+c.s*profShare(c.r/c.s),0), days=activeDays(p);
   const nOf=v=>tested.filter(c=>c.v===v).length;
   return {mine, spend, rev, prodN: v?(p.role==='ED'?v.delivered:v.briefs):null,
-    nAll: every.length, live: liveOf(p.id,p.role), spendAll, revAll,
+    nAll: every.length, live: liveOf(p.id,p.role), spendAll, revAll, prof, days, spendDay: spendAll/days, profDay: prof/days,
     share: tot?100*spendAll/tot:0, roas: spendAll?revAll/spendAll:null,
     nTested: tested.length, nWins: wins.length, hit: tested.length?wins.length/tested.length:null,
     nBT: nOf('Breakthrough'), nSW: nOf('Spend Winner'), nKPI: nOf('KPI Winner')};
@@ -434,7 +447,7 @@ function teamMax(role){
   // Santi, 2 Dec: Meta stats compare against the whole team (editors and CS together); briefs / deliveries stay per role.
   const rs=PEOPLE.map(rawFor), rr=PEOPLE.filter(p=>p.role===role).map(rawFor), mx=f=>Math.max(0,...rs.map(f).filter(x=>x!=null));
   return TEAMC[key]={prodN:Math.max(3,...rr.map(r=>r.prodN).filter(x=>x!=null)), hit:mx(r=>r.hit),   // 1 brief out of a best of 1 should not read as a 95
-     live:mx(r=>r.live), spendAll:mx(r=>r.spendAll), share:mx(r=>r.share), nBT:mx(r=>r.nBT), nSW:mx(r=>r.nSW), nKPI:mx(r=>r.nKPI)};
+     live:mx(r=>r.live), spendDay:mx(r=>r.spendDay), profDay:mx(r=>r.profDay), nBT:mx(r=>r.nBT), nSW:mx(r=>r.nSW), nKPI:mx(r=>r.nKPI)};
 }
 const rel=(v,max)=>max>0&&v!=null?Math.round(60+35*v/max):null;
 function statsFor(p){
@@ -446,17 +459,18 @@ function statsFor(p){
   const S=[];
   const noAttr=has?'no ads credited to them in the top '+list.length:'no ads credited yet';
   const pct=v=>v.toFixed(v>=10||v===0?0:1)+'%';
-  const nobody=' (nobody on the team has one yet, so it does not count toward the rating)';
+  const shown=', shown only, adds no points';
   // Joel, 30 Nov: ads live and $ spent lead the card; ClickUp briefs / deliveries move to the back.
   const anyCredit=R.nAll>0||W().full.some(attributedAd), noCredit=anyCredit?'no ads credited to them in this window':'no ads credited yet';
   S.push(['LIVE', rel(R.live,M.live), `${R.live} of their ads live in the account right now${HAS_STATUS?' (switched on, spending or not)':''}`,'front', String(R.live)]);
-  S.push(['SPENT', anyCredit?rel(R.spendAll,M.spendAll):null, anyCredit?`${money(R.spendAll)} on ${R.nAll} credited ad${R.nAll===1?'':'s'}, ${pct(R.share)} of ${money(tot)} account spend`:noCredit,'front', anyCredit?money(R.spendAll):null]);
-  S.push(['BRK', anyCredit?rel(R.nBT,M.nBT):null, anyCredit?`${R.nBT} breakthrough${R.nBT===1?'':'s'}: 10%+ of weekly spend at ${KPI_ROAS.toFixed(1)}+ ROAS while the account budget grew 10%+`+(M.nBT?'':nobody):noCredit,'front', anyCredit?String(R.nBT):null]);
-  S.push(['SPND', anyCredit?rel(R.nSW,M.nSW):null, anyCredit?`${R.nSW} spend winner${R.nSW===1?'':'s'}: 10%+ of weekly spend, budget not growing on it`+(M.nSW?'':nobody):noCredit,'front', anyCredit?String(R.nSW):null]);
-  S.push(['KPI', anyCredit?rel(R.nKPI,M.nKPI):null, anyCredit?`${R.nKPI} KPI winner${R.nKPI===1?'':'s'}: under the 10% line at ${KPI_ROAS.toFixed(1)}+ ROAS (3+ purchases)`+(M.nKPI?'':nobody):noCredit,'front', anyCredit?String(R.nKPI):null]);
+  S.push(['SPENT', anyCredit?rel(R.spendDay,M.spendDay):null, anyCredit?`${money(R.spendAll)} on ${R.nAll} credited ad${R.nAll===1?'':'s'}, ${pct(R.share)} of ${money(tot)} account spend. ${money(R.spendDay)} a day over ${R.days} day${R.days===1?'':'s'}`:noCredit,'front', anyCredit?money(R.spendAll):null]);
+  S.push(['PROF', anyCredit?rel(R.profDay,M.profDay):null, anyCredit?`${money(R.prof)} profitable spend, ${money(R.profDay)} a day (concepts at ${KPI_ROAS.toFixed(1)}+ ROAS count in full, down to zero at ${PROF_FLOOR})`:noCredit,'back', anyCredit?money(R.prof):null]);
+  S.push(['BRK', anyCredit?rel(R.nBT,M.nBT):null, anyCredit?`${R.nBT} breakthrough${R.nBT===1?'':'s'}: 10%+ of weekly spend at ${KPI_ROAS.toFixed(1)}+ ROAS while the account budget grew 10%+`+shown:noCredit,'front', anyCredit?String(R.nBT):null]);
+  S.push(['SPND', anyCredit?rel(R.nSW,M.nSW):null, anyCredit?`${R.nSW} spend winner${R.nSW===1?'':'s'}: 10%+ of weekly spend, budget not growing on it`+shown:noCredit,'front', anyCredit?String(R.nSW):null]);
+  S.push(['KPI', anyCredit?rel(R.nKPI,M.nKPI):null, anyCredit?`${R.nKPI} KPI winner${R.nKPI===1?'':'s'}: under the 10% line at ${KPI_ROAS.toFixed(1)}+ ROAS (3+ purchases)`+shown:noCredit,'front', anyCredit?String(R.nKPI):null]);
   const acctAll=tot?W().full.reduce((t,a)=>t+a.rev,0)/tot:null;
-  S.push(['ROAS', R.roas!=null&&acctAll?clamp(Math.round(72+60*(R.roas-acctAll)),50,95):null, R.roas!=null?`${R.roas.toFixed(2)} blended ROAS on all ${R.nAll} credited ads, ${money(R.spendAll)} (account: ${acctAll?acctAll.toFixed(2):'–'})`:noCredit,'front', R.roas!=null?R.roas.toFixed(2):null]);
-  S.push(['HIT', R.hit!=null&&M.hit>0?rel(R.hit,M.hit):null, R.nTested?`${R.nWins} of ${R.nTested} credited concepts ($100+) won (breakthrough, spend or KPI winner)`+(M.hit?'':nobody):noCredit,'back', R.nTested?`${Math.round(100*R.hit)}%`:null]);
+  S.push(['ROAS', !anyCredit||!acctAll?null:R.spendAll<ROAS_MIN_SPEND?60:clamp(Math.round(72+60*(R.roas-acctAll)),50,95), R.roas!=null?`${R.roas.toFixed(2)} blended ROAS on all ${R.nAll} credited ads, ${money(R.spendAll)} (account: ${acctAll?acctAll.toFixed(2):'–'})${R.spendAll<ROAS_MIN_SPEND?`. Scores from $${ROAS_MIN_SPEND/1000}K of spend`:''}`:noCredit,'front', R.roas!=null?R.roas.toFixed(2):null]);
+  S.push(['HIT', R.hit!=null&&M.hit>0?rel(R.hit,M.hit):null, R.nTested?`${R.nWins} of ${R.nTested} credited concepts ($100+) won (breakthrough, spend or KPI winner)`+shown:noCredit,'back', R.nTested?`${Math.round(100*R.hit)}%`:null]);
   // back of the card: softer metrics
   if(p.role==='ED') S.push(['DLV', rel(R.prodN,M.prodN), R.prodN!=null?`${R.prodN} ads delivered (Final date in the window, ClickUp)`:'no ClickUp tasks yet','back', R.prodN!=null?String(R.prodN):null]);
   else S.push(['BRF', rel(R.prodN,M.prodN), R.prodN!=null?`${R.prodN} briefs created in ClickUp`:'no ClickUp tasks yet','back', R.prodN!=null?String(R.prodN):null]);
@@ -473,9 +487,10 @@ function statsFor(p){
   }
   return {S,mine};
 }
-/* Rating = weighted average (Santi, 2 Dec): breakthroughs, winners and hit rate weigh far more than ads live or spend.
-   A stat nobody on the team has scored is left out, so the weights of the rest carry it. */
-const WT={BRK:6, SPND:4, KPI:4, HIT:4, ROAS:2, SPENT:1, LIVE:1};
+/* Rating = weighted average (Santi, 31 Dec, replaces the 2 Dec weights): profitable spend and ROAS weigh most, then total spend,
+   then ads live. Both spend stats are per day since the person's first ad. Breakthroughs, winners and hit rate stay on the
+   card but add no points, because their spend already counts and a winner label would count it twice. */
+const WT={PROF:4, ROAS:4, SPENT:2, LIVE:1};
 const baseOvr=p=>{let t=0,n=0; statsFor(p).S.forEach(s=>{const w=WT[s[0]]; if(w&&s[1]!=null){t+=w*s[1];n+=w;}}); return n?Math.round(t/n):60;};
 const visiblePeople=()=>PEOPLE.filter(p=>!p.onlyIfAds||attributed(p.id,p.role).length);
 const special=()=>{const vp=visiblePeople();return vp.reduce((b,p)=>baseOvr(p)>baseOvr(b)?p:b,vp[0]);};
@@ -498,11 +513,11 @@ function cardHTML(p){
     '<div class="lay l-st">'+stats+'</div><div class="lay l-foot">'+esc(foot)+'</div>'+
     (sp?'<span class="badge">'+WIN[period].tag+'</span>':'')+'<div class="gloss shield"></div></div>'+
     '<div class="side back3d"><div class="edge e1 shield"></div><div class="bgface shield"></div>'+
-    '<div class="bk'+(st.length>8?' dense':'')+(st.length>11?' xdense':'')+'"><h4>'+esc(p.name)+'<small>'+esc(WIN[period].label)+' · '+esc(p.roleName)+'</small></h4>'+rows+
+    '<div class="bk'+(st.length>8?' dense':'')+(st.length>11?' xdense':'')+(st.length>13?' xxdense':'')+'"><h4>'+esc(p.name)+'<small>'+esc(WIN[period].label)+' · '+esc(p.roleName)+'</small></h4>'+rows+
     '<div class="hint">'+(b?'Rating includes +3 for '+esc(WIN[period].special)+' · ':'')+'Tap to flip back</div></div></div></div></button>';
 }
 function bestWorst(p){
-  const st=statsFor(p).S.filter(s=>s[1]!=null&&s[3]==='front'); if(!st.length) return '';
+  const st=statsFor(p).S.filter(s=>s[1]!=null&&WT[s[0]]); if(!st.length) return '';
   const best=st.reduce((m,s)=>s[1]>m[1]?s:m),worst=st.reduce((m,s)=>s[1]<m[1]?s:m);
   return '<div class="panel"><div class="p-tag"><span>'+esc(WIN[period].label)+'</span></div><div class="bestworst"><span>Best <b>'+best[0]+' '+esc(best[4])+'</b></span><span>Work on <b>'+worst[0]+' '+esc(worst[4])+'</b></span></div></div>';
 }
@@ -534,7 +549,7 @@ function renderCards(){
   wire($('#squad'));
   const n=W().list.filter(attributedAd).length;
   const N=W().list.length;
-  $('#footNote').textContent=`Rating weights: breakthroughs x6, spend winners x4, KPI winners x4, hit rate x4, ROAS x2, $ spent x1, ads live x1. Winners, hit rate and ROAS use every credited ad in the window. Each stat is scored against the best person on the whole team (best = 95, zero = 60). Pick the CS / editor on uncredited ads above to fill the ratings in.`;
+  $('#footNote').textContent=`Rating weights: profitable spend x4, ROAS x4, total spend x2, ads live x1. Profitable spend counts a concept in full at ${KPI_ROAS.toFixed(1)}+ ROAS and scales down to zero at ${PROF_FLOOR}. Both spend numbers are per day since each person's first ad, so starting later doesn't hurt. ROAS scores from $${ROAS_MIN_SPEND/1000}K of spend, against the account's ROAS. Breakthroughs, winners and hit rate are shown but add no points. Spend and ads live are scored against the best person on the whole team (best = 95, zero = 60). Pick the CS / editor on uncredited ads above to fill the ratings in.`;
 }
 function renderAll(){
   const w=WIN[period], src=W().src;
