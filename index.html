@@ -44,6 +44,21 @@ button.th{border:0;padding:0;cursor:pointer;font:inherit;width:100%}
 </head>
 <body>
 <div class="wrap">
+  <aside class="news" id="news" aria-label="New rating" hidden>
+    <button type="button" class="news-x" id="newsX" aria-label="Close this announcement">×</button>
+    <h2><em>New</em> The rating changed</h2>
+    <div class="news-g">
+      <div class="news-c old"><b>Before</b>
+        <div class="mixbar" aria-hidden="true"><i style="flex:18;background:var(--low)">Winner labels 82%</i><i style="flex:2;background:#4a5468"></i><i style="flex:2;background:#39425a"></i></div>
+        <ul><li>Winner labels ran the score and ROAS was only 9%.</li>
+        <li>That skewed it, because a big ad losing money still earned winner points.</li></ul></div>
+      <div class="news-c now"><b>Now</b>
+        <div class="mixbar" aria-hidden="true"><i style="flex:4;background:var(--good)">Profitable 36%</i><i style="flex:4;background:var(--holo1)">ROAS 36%</i><i style="flex:2;background:var(--gold2)">Spend 18%</i><i style="flex:1;background:#8b95aa">Live</i></div>
+        <ul><li>Spend at 1.1+ ROAS counts in full, then scales down to zero at 0.8.</li>
+        <li>It's fairer, because smaller profitable ads now move your score too.</li></ul></div>
+    </div>
+    <p>Winner labels stay on your card but add no points. Spend is per day since your first ad, so starting later doesn't hurt you.</p>
+  </aside>
   <header>
     <div>
       <div class="eyebrow">Lumeo · Creative Forge</div>
@@ -139,6 +154,11 @@ button.th{border:0;padding:0;cursor:pointer;font:inherit;width:100%}
 <div class="player" id="player" hidden role="dialog" aria-modal="true" aria-label="Ad player"><button type="button" class="btn pclose" id="pclose">Close</button><div class="pbox" id="pbox"></div></div>
 <div class="toast" id="toast"></div>
 <script src="pickstore.js"></script>
+<script>
+/* Announcement: stays until the person closes it on their device. Change the key to show a new one. */
+(()=>{const k='news-rating-2026-12-31',n=document.getElementById('news');let seen=null;try{seen=localStorage.getItem(k);}catch(e){}
+  n.hidden=!!seen;document.getElementById('newsX').addEventListener('click',()=>{n.hidden=true;try{localStorage.setItem(k,'1');}catch(e){}});})();
+</script>
 <script src="app.js"></script>
 </body>
 </html>

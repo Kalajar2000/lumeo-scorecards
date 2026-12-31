@@ -250,3 +250,19 @@ td b{font-family:var(--f-display);font-size:17px}
 select.vsel{border:0;cursor:pointer;appearance:auto}
 select.vsel option{background:var(--panel2);color:var(--ink);text-transform:none}
 .pk input.other{width:130px;font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+
+/* announcement banner */
+.news{position:relative;background:linear-gradient(120deg,#231c0c,var(--panel) 55%);border:1px solid var(--gold2);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.news[hidden]{display:none}
+.news h2{padding-right:36px}
+.news h2 em{font-style:normal;font-size:16px;letter-spacing:1px;color:#1d1405;background:linear-gradient(90deg,var(--gold1),var(--gold2));border-radius:6px;padding:4px 9px}
+.news-g{display:grid;grid-template-columns:1fr 1fr;gap:14px 28px}
+.news-c>b{font-family:var(--f-display);font-size:20px;text-transform:uppercase;letter-spacing:.5px}
+.news-c.old>b{color:var(--low)}.news-c.now>b{color:var(--good)}
+.news ul{margin:10px 0 0;padding-left:18px;font-size:15px;line-height:1.4}.news li+li{margin-top:4px}
+.news p{margin:0;font-size:14px;color:var(--muted)}
+.mixbar{display:flex;gap:2px;height:28px;margin-top:6px;border-radius:7px;overflow:hidden}
+.mixbar i{font-style:normal;font-family:var(--f-display);font-weight:700;font-size:14px;color:#07080c;display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;min-width:0}
+.news-x{position:absolute;top:8px;right:8px;width:40px;height:40px;border:0;background:transparent;font-size:26px;line-height:1;cursor:pointer;color:var(--muted)}
+.news-x:focus-visible{outline:2px solid var(--holo1)}
+@media (max-width:760px){.news-g{grid-template-columns:1fr}}
