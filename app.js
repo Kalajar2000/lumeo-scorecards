@@ -13,15 +13,17 @@ const PEOPLE = [
   {id:'Joe',name:'joe',ini:'JE',role:'ED',roleName:'Editor (agency)',onlyIfAds:true,img:''},
   {id:'Victor',name:'victor',ini:'VI',role:'CS',roleName:'Creative strategist',img:'avatars/victor.webp'},
   {id:'Joel',name:'joel',ini:'JO',role:'CS',roleName:'Creative strategist',img:''},
-  {id:'Richard',name:'richard',ini:'RI',role:'CS',roleName:'Creative strategist',img:''},
-  {id:'Alex',name:'alex',ini:'AL',role:'CS',roleName:'Creative strategist (natives)',img:''}
+  {id:'Richard',name:'richard',ini:'RI',role:'CS',roleName:'Creative strategist',img:''}
+  // Alex (natives) left Lumeo; off the scorecard since 31 Dec (Santi). Old ads keep the credit, see LEFT and CS_OPTS
 ];
+
+const LEFT = ['Eren','Alex'];   // no card any more, but old ads keep their name (ClickUp writes it in lowercase)
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const money = v => v>=1000 ? '$'+(v/1000).toFixed(v>=10000?0:1)+'K' : '$'+Math.round(v);
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
-const personId = s => { if(!s) return null; const k=String(s).toLowerCase(); const p=PEOPLE.find(x=>x.id.toLowerCase()===k||x.name.toLowerCase()===k); return p?p.id:String(s); };   // ClickUp writes "dalydee" for Daly
+const personId = s => { if(!s) return null; const k=String(s).toLowerCase(); const p=PEOPLE.find(x=>x.id.toLowerCase()===k||x.name.toLowerCase()===k); return p?p.id:(LEFT.find(x=>x.toLowerCase()===k)||String(s)); };   // ClickUp writes "dalydee" for Daly
 
 let SERVER={}, D, PICKS={}, LINKS={}, MEDIA={}, DAILY=null, CMAP={}, SETCRED={}, SETDCT={}, SETCON={}, GUIDE={}, STATIC=new Set(), CUC={}, COPY={};
 try{
